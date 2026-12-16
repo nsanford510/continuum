@@ -1,0 +1,14 @@
+node_modules/
+.lab/
+.trial/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-wal
+*.db-shm
+*.gguf
+.env
+*.part
+native.json
+holdout.json
