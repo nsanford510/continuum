@@ -10,5 +10,5 @@ node_modules/
 *.gguf
 .env
 *.part
-native.json
-holdout.json
+/native.json
+/holdout.json

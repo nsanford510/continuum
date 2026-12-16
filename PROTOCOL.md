@@ -37,9 +37,10 @@ Start with `{"id":1,"op":"describe"}` for the capability list. Every operation c
 | routes | input, allowed | Rank compatible known procedures, with optional query. |
 | dispatch | input, allowed | Closed-set use only. Execute if exactly one allowed procedure fits. |
 | compute | program, input | Evaluate pure Intent without saving a skill. |
-| start | goal | Optional input and limits. Returns a durable job ID. |
+| start | goal | Optional input, limits and submission metadata. Returns a durable job ID. |
 | step, drive | run | Advance one batch or continue until blocked or terminal. Requires a model. |
 | status, journal, cancel | run | Read the snapshot or decision log, or cancel safely. |
+| learning | run | Inspect local decisions, pending checks, expired checks and journal coverage without invoking a model. |
 | pack | none | Export the private state of one actor. |
 | restore | capsule, trustedDigest | Restore into a fresh scope after checking the chain and trusted digest. |
 
@@ -52,6 +53,28 @@ Examples of independent requests follow. Start with the learning stream for the 
 {"op":"catalog"}
 ```
 
+## Local learning report
+
+`engine.learning(runId)` and the host request `{"op":"learning","run":"<run-id>"}` return the same `learning-report/1`. Supply the original world and database when reopening the host. This is a privileged cross-frame diagnostic. The controller protocol cannot read the ledger.
+
+| Field | Meaning |
+| --- | --- |
+| world, run, revision, firstRevision | Snapshot identity and first revision tracked by the new engine. Older untouched runs have a null firstRevision. |
+| events | One row per accepted frame, actual join or tool observation. The key includes the world, agent, run, revision or effect ID, frame and phase. Treat keys as opaque strings. |
+| disposition | Each event has one of `none`, `withheld`, `repeat` or `candidate`. A repeated item references its existing scoped candidate. A new event can have several consequences. |
+| pending, expired | Checks created by this run with their source event key, candidate, checker, target, origin, policy, age, expiry, attempts and zero paid budget. A duplicate does not create a second check. |
+| missing, unexpected | Differences between expected journal keys and recorded keys. Both arrays should be empty. |
+
+The optional fifth argument to `Engine.start` and the NDJSON `submission` field tag a new observation or correction. The trusted host assigns a stable source ID. The input is consumed for review on the first committed root frame. Corrections remain unverified. The model cannot supply a host label.
+
+```json
+{"op":"start","goal":"Check the corrected record","input":{"marker":"BASIL"},"submission":{"kind":"correction","source":"registry.1"}}
+```
+
+For synthetic local work, the default policy is `synthetic-local/1`. A TypeScript host can set `learning: { version: 'fixture/1', retain: event => event.agent === 'reader' }`. Use a synchronous deterministic function and change the version when its meaning changes. Only explicit true permits retention. Denial, an exception or a changed version withholds further learning for that frame. The engine suppresses provisional writes, rejects operations requiring portable receipts, and redacts restricted delegate reports. Approval and tool capabilities are still governed by the host.
+
+The filter is limited to learning and the related provisional writes. Run state and operational journals can contain plaintext inputs and outputs. Do not admit a workload if its operational metadata or content cannot be stored. These records do not provide erasure or isolation from a privileged host.
+
 ## Controller actions
 
 The general controller receives a bounded Context and returns exactly one Action. Import the TypeScript types from `src/index.ts`. The scheduler validates every reply and charges the model turn before dispatch. Bad actions consume budget.
@@ -62,7 +85,7 @@ The general controller receives a bounded Context and returns exactly one Action
 | abstain | reason | End a frame with an explicit refusal to guess. |
 | recall | query | Add search results to observations. |
 | resolve | key | Add a typed fact result. |
-| note | text | Store a provisional note with seven-day expiry. |
+| note | text | Store a permitted provisional note up to 512 UTF-8 bytes. Reuse does not extend its seven-day expiry. |
 | cite | memory | Return the fact identified by an eligible current memory ID. |
 | perform | contract, version | Execute the named version against the original input and return its exact output. |
 | apply | contract, input | Execute a verified procedure and add its receipt to observations. |

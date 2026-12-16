@@ -2,9 +2,15 @@
 
 An experimental, local-first agent runtime for carrying evidence and executable procedures across model changes. Its public interfaces are a TypeScript library and a JSON-lines host process. It makes no network calls during normal offline execution. There is no hosted service, background daemon, bundled model or connection to an existing application.
 
+**The goal is for a successor to solve a problem its predecessor already solved, explain why the solution fits, and stop using it when the evidence changes.** See the [roadmap and implementation plan](ROADMAP.md), [original vision](docs/original/Continuum-Vision.pdf) and [engineering blueprint](docs/original/Continuum-Blueprint.md).
+
+## Inspect a handoff
+
+Run `node lab/turns.ts` to watch one scripted agent leave a discrepancy for a successor. Add `--json` to receive a `learning-report/1` from a host with no model. The report lists committed decisions, pending checks and coverage discrepancies. It does not promote claims. [Agent handoff](AGENTS.md) explains the design decisions, regression tests and next experiment.
+
 ## Run the experiments already in the archive
 
-Use Node 24.12 or later with built-in SQLite and native type stripping. These commands run from the extracted project directory. No package installation or API key is needed.
+Use Node 24.12 or later with built-in SQLite and native type stripping. Run these commands from the repository root. No package installation or API key is needed.
 
 ```sh
 node lab/demo.ts
@@ -61,6 +67,7 @@ The example expects a fresh database. Repeated inputs are deliberately rejected 
 | School | Private validation cases, immutable skill versions, evaluation receipts and rollback |
 | Practice | Supervised learning from a sequence of independently verified outcomes |
 | Engine | Model turns, bounded parallel delegates, checkpointing, capability checks, approvals and reconciliation |
+| Learning | Scoped decisions, duplicate detection, outstanding independent checks and journal reconciliation |
 | Selector | Narrow model interface for pointing to a record or compatible procedure |
 | Host stream | Local NDJSON control plane for other processes |
 

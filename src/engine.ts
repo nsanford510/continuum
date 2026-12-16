@@ -3,8 +3,10 @@ import type { Scope, Value } from './store.ts'
 import type { Action, Context, Model, Signal } from './model.ts'
 import { Mind } from './memory.ts'
 import { School } from './learn.ts'
-import { execute } from './intent.ts'
+import { execute, validate } from './intent.ts'
 import { routes } from './route.ts'
+import { commitLearning, inspectLearning, previousReference } from './learning.ts'
+import type { FrameResult, LearningPolicy, Outcome, Submission, Transition } from './learning.ts'
 
 export type Tool = {
   version: string
@@ -28,6 +30,7 @@ export type Host = {
   models: Record<string, Model>
   tools?: Record<string, Tool>
   limits?: Partial<Limits>
+  learning?: LearningPolicy
 }
 type Effect = {
   id: string
@@ -62,6 +65,7 @@ type Frame = {
   result?: Value
   model?: string
   steps: number
+  withheld?: boolean
 }
 export type Job = {
   id: string
@@ -76,7 +80,11 @@ export type Job = {
   lease?: { token: string; until: number }
   stopped?: string
   status: string
+  policy?: string
+  submission?: Submission
 }
+const actor = (f: Frame) => ({ frame: f.id, agent: f.agent })
+const defaultPolicy = 'synthetic-local/1'
 type Batch = { frame: Frame; ctx: Context; model: Model }
 const caps: Limits = {
   calls: 24,
@@ -118,6 +126,40 @@ function status(j: Job) {
   return 'approval'
 }
 const clone = <T>(obj: T): T => JSON.parse(canonical(obj))
+// Reserve depth for the enclosing checkpoint, traces and receipts.
+function payload(value: unknown, limit: number) {
+  const data = canonical(value, 12)
+  ensure(size(data) <= limit, 'value exceeds byte limit')
+  return data
+}
+// Keep only protocol fields, including when a provider adds private metadata.
+const fields = {
+  resolve: ['key'], recall: ['query'], cite: ['memory'], answer: ['value'], abstain: ['reason'],
+  note: ['text'], apply: ['contract', 'input'], perform: ['contract', 'version'],
+  propose: ['contract', 'program'], compute: ['program', 'input'], delegate: ['tasks'], tool: ['name', 'input'],
+} satisfies { [K in Action['op']]: (keyof Extract<Action, { op: K }>)[] }
+
+function journalAction(result: FrameResult, raw: Record<string, Value>, retain: boolean) {
+  const op = result.kind
+  if (!retain) return { op, withheld: true }
+  if (op === 'providerFailure') return { op }
+  if (op === 'rejected') return { op, code: result.code }
+  if (op === 'delegate') {
+    const tasks = raw.tasks as Extract<Action, { op: 'delegate' }>['tasks']
+    return { op, tasks: tasks.map(({ agent, goal, input }) => ({ agent, goal, input })) }
+  }
+  return { op, ...Object.fromEntries(fields[op].map(k => [k, raw[k]])) }
+}
+// Enforce exhaustive handling at compile time and reject malformed wire data at runtime.
+const invalidAction = (_: never) => Error('invalid action')
+function rejectionCode(error: unknown) {
+  const message = brief(error)
+  if (message.startsWith('invalid action')) return 'invalid_action'
+  if (message.startsWith('forbidden')) return 'forbidden'
+  if (message.startsWith('budget')) return 'budget'
+  if (/^(unknown|verified|unavailable)/.test(message)) return 'unavailable'
+  return 'invalid_operation'
+}
 const brief = (e: unknown) =>
   e instanceof Error &&
   /^(expected |invalid |unknown |missing |verified |unavailable |budget |forbidden |cannot |Intent |array |index |instruction |string |value exceeds)/.test(
@@ -130,8 +172,9 @@ async function timed<T>(timeout: number, fn: (signal: AbortSignal) => Promise<T>
   let timer: ReturnType<typeof setTimeout> | undefined
   const cutoff = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      controller.abort()
+      // Abort listeners can synchronously resolve a reply. Settle the timeout first.
       reject(Error('deadline'))
+      controller.abort()
     }, timeout)
   })
   try {
@@ -150,6 +193,10 @@ export class Engine {
     this.host = host
     ident(host.world)
     limits(host.limits)
+    if (host.learning) {
+      str(host.learning.version, 96)
+      ensure(host.learning.version !== defaultPolicy, 'reserved policy version')
+    }
     for (const [name, r] of Object.entries(host.roles)) {
       ident(name)
       str(r.mission, 1200)
@@ -179,13 +226,43 @@ export class Engine {
     ensure(this.role(agent).tools?.includes(ident(name)), 'forbidden capability')
     return lookup(this.host.tools ?? {}, name)
   }
-  private save(j: Job, kind: string, detail: unknown) {
+  private retain(j: Job, f: Frame, phase: Outcome['phase'], observation: unknown) {
+    if (f.withheld) return false
+    const policy = this.host.learning
+    try {
+      if (!j.policy || j.policy === (policy?.version ?? defaultPolicy)) {
+        if (!policy) return true
+        const event = {
+          world: j.world,
+          agent: f.agent,
+          run: j.id,
+          frame: f.id,
+          goal: f.goal,
+          input: f.input,
+          phase,
+          observation,
+          submission: j.submission,
+          tool: f.effect && { name: f.effect.name, version: f.effect.version },
+        }
+        if (policy.retain(clone(event)) === true) return true
+      }
+    } catch {
+      // A faulty host filter cannot authorize retention.
+    }
+    f.withheld = true
+    return false
+  }
+  private save(j: Job, transition: Transition, outcomes: Outcome[] = []) {
     j.status = status(j)
+    j.policy ??= this.host.learning?.version ?? defaultPolicy
     const next = { ...j, rev: j.rev + 1 }
     this.db.transaction(() => {
+      const at = this.db.clock()
       const serialized = compact(next, 8_000_000)
-      if (!j.rev) this.db.run('INSERT INTO runs VALUES(?,?,?,?)', j.id, j.world, next.rev, serialized)
-      else
+      if (!j.rev) {
+        const created = this.db.run('INSERT INTO runs VALUES(?,?,?,?)', j.id, j.world, next.rev, serialized)
+        ensure(created.changes === 1, 'run write failed')
+      } else {
         ensure(
           this.db.run(
             'UPDATE runs SET rev=?,state=? WHERE id=? AND owner=? AND rev=?',
@@ -197,20 +274,27 @@ export class Engine {
           ).changes === 1,
           'concurrent driver',
         )
-      this.db.run(
+      }
+      const entry = this.db.run(
         'INSERT INTO journal VALUES(?,?,?)',
         j.id,
         next.rev,
-        canonical({ at: this.db.clock(), kind, detail, rev: next.rev, status: next.status }),
+        canonical({ at, ...transition, rev: next.rev, status: next.status }),
       )
+      ensure(entry.changes === 1, 'journal write failed')
+      commitLearning(this.db, next, transition, outcomes, this.host.learning?.version ?? defaultPolicy, at)
     })
     j.rev = next.rev
     return j
   }
-  start(agent: string, goal: string, input: Value = null, overrides: Partial<Limits> = {}) {
+  start(agent: string, goal: string, input: Value = null, overrides: Partial<Limits> = {}, submission?: Submission) {
     this.scope(agent)
     str(goal, 4000)
-    compact(input, 12000)
+    payload(input, 12000)
+    if (submission !== undefined) {
+      ensure(submission && ['observation', 'correction'].includes(submission.kind), 'invalid submission')
+      str(submission.source, 200)
+    }
     const max = limits(this.host.limits),
       budget = limits({ ...max, ...overrides })
     for (const k of Object.keys(budget) as (keyof Limits)[]) ensure(budget[k] <= max[k], 'budget escalation')
@@ -225,6 +309,8 @@ export class Engine {
       expires: created + budget.deadlineMs,
       rev: 0,
       status: 'ready',
+      policy: this.host.learning?.version ?? defaultPolicy,
+      submission: submission ? { kind: submission.kind, source: submission.source } : undefined,
       frames: [
         {
           id: uid(),
@@ -239,7 +325,7 @@ export class Engine {
         },
       ],
     }
-    return this.save(j, 'started', { agent, goal })
+    return this.save(j, { kind: 'started', detail: { agent, goal, submission: j.submission } })
   }
   read(id: string): Job {
     const r = this.db.rows('SELECT state FROM runs WHERE id=? AND owner=?', id, this.host.world)[0]
@@ -251,6 +337,10 @@ export class Engine {
     return this.db
       .rows('SELECT body FROM journal WHERE run=? ORDER BY seq', id)
       .map((r) => JSON.parse(r.body))
+  }
+  /** Privileged read-only inspection. Never included in a model context or a capsule. */
+  learning(id: string) {
+    return inspectLearning(this.db, this.read(id))
   }
   pending(id: string) {
     return this.read(id)
@@ -322,19 +412,27 @@ export class Engine {
     return ctx
   }
   private settle(j: Job) {
+    const outcomes: Outcome[] = []
     for (const p of j.frames.toReversed()) {
       if (p.status !== 'join' || !p.children) continue
       const children = p.children.map((id) => j.frames.find((f) => f.id === id)!)
       if (!children.every(finished)) continue
-      const reports = children.map((f) => ({ agent: f.agent, status: f.status, value: f.result ?? null }))
-      p.trace.push({ op: 'delegate', result: reports })
+      if (children.some(c => c.withheld)) p.withheld = true
+      const reports = children.map(f => ({ agent: f.agent, status: f.status, value: f.result ?? null }))
+      const retain = this.retain(j, p, 'join', reports)
+      const result = retain ? reports : children.map(f => ({ agent: f.agent, status: f.status, withheld: true }))
+      p.trace.push({ op: 'delegate', result })
       p.status = 'ready'
+      outcomes.push({ ...actor(p), phase: 'join', retain, children: children.map(c => c.id) })
       delete p.children
     }
+    return outcomes
   }
-  private reduce(j: Job, f: Frame, a: Action) {
+  private reduce(j: Job, f: Frame, a: Action, retain: boolean, batch: Outcome[]): FrameResult {
     const agent = f.agent,
       school = this.school(agent)
+    const previous = (kind: 'note' | 'propose', content: unknown) =>
+      previousReference(this.db, school.who, j.policy ?? defaultPolicy, batch, kind, content)
     const observe = (result: unknown) => {
       f.trace.push({ op: a.op, result: JSON.parse(compact(result, 65536)) })
       f.status = 'ready'
@@ -348,16 +446,17 @@ export class Engine {
         f.trace.push({ op: 'cite', result: { memory: row.id, source: current.source } })
         f.result = current.value
         f.status = 'done'
-        break
+        return { kind: a.op, memory: row.id }
       }
       case 'perform': {
+        ensure(retain, 'forbidden durable receipt')
         str(a.version, 100)
         ensure(routes(school, f.input, [a.contract]).state === 'unique', 'invalid input shape')
         const receipt = school.apply(a.contract, f.input, a.version)
         f.trace.push({ op: 'perform', result: { receipt: receipt.id, skill: receipt.skill } })
         f.result = receipt.output
         f.status = 'done'
-        break
+        return { kind: a.op, receipt: receipt.id, skill: receipt.skill, input: f.input }
       }
       case 'answer':
       case 'abstain': {
@@ -365,38 +464,52 @@ export class Engine {
         compact(output, 14000)
         f.status = a.op === 'answer' ? 'done' : 'abstained'
         f.result = output
-        // Episode summaries are explicitly provisional, never authoritative facts.
-        this.mind(agent).note(
-          'Task ' + f.goal.slice(0, 400) + ' — ' + a.op + ' ' + canonical(output).slice(0, 650),
-          'run.' + j.id,
-        )
-        break
+        return a.op === 'answer' ? { kind: a.op, value: output } : { kind: a.op }
       }
       case 'recall':
         observe(
           this.mind(agent).recall(a.query, {
             maxBytes: Math.min(8192, j.budget.contextBytes / 2),
-            notes: true,
+            notes: retain,
           }),
         )
-        break
+        return { kind: a.op }
       case 'resolve':
         observe(this.mind(agent).resolve(a.key))
-        break
-      case 'note':
-        observe({ id: this.mind(agent).note(str(a.text, 1200), 'run.' + j.id).id, provisional: true })
-        break
+        return { kind: a.op }
+      case 'note': {
+        const text = str(a.text, 512)
+        let ref: string | undefined
+        if (retain) {
+          const mind = this.mind(agent)
+          ref = previous(a.op, text)
+          if (ref) ensure(mind.valid(ref), 'unavailable note')
+          else ref = mind.note(text, 'run.' + j.id).id
+        }
+        observe(ref ? { id: ref, provisional: true } : { withheld: true })
+        return { kind: a.op, ref, content: text }
+      }
       case 'apply': {
+        ensure(retain, 'forbidden durable receipt')
         const r = school.apply(a.contract, a.input)
         observe({ receipt: r.id, skill: r.skill, output: r.output })
-        break
+        return { kind: a.op, receipt: r.id, skill: r.skill, input: a.input }
       }
       case 'compute':
         observe(execute(a.program, a.input))
-        break
-      case 'propose':
-        observe({ proposal: school.propose(a.contract, a.program, 'run.' + j.id).id, promoted: false })
-        break
+        return { kind: a.op }
+      case 'propose': {
+        if (!retain) {
+          ident(a.contract)
+          validate(a.program)
+        }
+        const content = [a.contract, a.program]
+        const ref = retain
+          ? previous(a.op, content) ?? school.propose(a.contract, a.program, 'run.' + j.id).id
+          : undefined
+        observe(ref ? { proposal: ref, promoted: false } : { withheld: true })
+        return { kind: a.op, ref, content }
+      }
       case 'delegate': {
         ensure(
           Array.isArray(a.tasks) &&
@@ -417,6 +530,7 @@ export class Engine {
             depth: f.depth + 1,
             steps: 0,
             parent: f.id,
+            withheld: f.withheld,
             id: uid(),
             status: 'ready',
             trace: [],
@@ -425,7 +539,7 @@ export class Engine {
         j.frames.push(...branches)
         f.children = branches.map((b) => b.id)
         f.status = 'join'
-        break
+        return { kind: a.op }
       }
       case 'tool': {
         const t = this.tool(agent, a.name)
@@ -433,29 +547,33 @@ export class Engine {
         const intent = { id: uid(), name: a.name, input: a.input, version: t.version, expires: j.expires }
         f.effect = { ...intent, digest: sha(canonical({ intent, run: j.id, agent })) }
         f.status = t.mode === 'effect' ? 'approval' : 'approved'
-        break
+        return { kind: a.op, effect: intent.id }
       }
       default:
-        throw Error('invalid action')
+        throw invalidAction(a)
     }
   }
-  private applyAction(j: Job, f: Frame, raw: unknown) {
+  private applyAction(j: Job, f: Frame, raw: unknown, retain: boolean, batch: Outcome[]): FrameResult {
     const before = clone(f),
       length = j.frames.length
     this.db.db.exec('SAVEPOINT action')
     try {
       const action = JSON.parse(compact(raw, 24000))
       ensure(action && typeof action.op === 'string', 'invalid action shape')
-      this.reduce(j, f, action)
+      const result = this.reduce(j, f, action, retain, batch)
       this.db.db.exec('RELEASE action')
+      return result
     } catch (e) {
       this.db.db.exec('ROLLBACK TO action; RELEASE action')
+      if (e instanceof Error && 'code' in e && String(e.code).startsWith('ERR_SQLITE')) throw e
       j.frames.length = length
       j.frames[j.frames.indexOf(f)] = {
         ...before,
         status: 'ready',
         trace: [...before.trace, { op: 'rejected', result: brief(e) }],
       }
+      // An invalid proposal never survives its savepoint as a proposal.
+      return { kind: 'rejected', code: rejectionCode(e) }
     }
   }
   /** The host, never a sampled model action, supplies this digest. */
@@ -464,18 +582,31 @@ export class Engine {
       const j = this.read(id)
       const frame = j.frames.find((f) => f.status === 'approval' && f.effect?.digest === digest)
       ensure(frame?.effect && !j.stopped && j.expires > this.db.clock(), 'unknown, expired or spent approval')
+      const detail = { ...actor(frame), id: frame.effect.id, digest }
       if (allow) {
         const t = this.tool(frame.agent, frame.effect.name)
         ensure(t.version === frame.effect.version && t.mode === 'effect', 'tool changed since request')
         frame.effect.approval = digest
         frame.status = 'approved'
-      } else {
-        frame.trace.push({ op: 'tool', result: { denied: true, name: frame.effect.name } })
-        delete frame.effect
-        frame.status = 'ready'
+        return this.save(j, { kind: 'approved', detail })
       }
-      return this.save(j, allow ? 'approved' : 'denied', { frame: frame.id, digest })
+      frame.trace.push({ op: 'tool', result: { denied: true, name: frame.effect.name } })
+      const retain = this.retain(j, frame, 'denied', null)
+      delete frame.effect
+      frame.status = 'ready'
+      return this.save(j, { kind: 'denied', detail }, [
+        { ...actor(frame), phase: 'denied', effect: detail.id, retain },
+      ])
     })
+  }
+  private uncertain(j: Job, f: Frame, expired: boolean) {
+    const id = f.effect!.id
+    delete j.lease
+    f.status = 'uncertain'
+    const retain = this.retain(j, f, 'uncertain', null)
+    return this.save(j, { kind: 'uncertain', detail: { ...actor(f), id, expired } }, [
+      { ...actor(f), phase: 'uncertain', effect: id, retain },
+    ])
   }
   private async dispatch(j: Job, f: Frame) {
     const e = f.effect!
@@ -490,35 +621,43 @@ export class Engine {
     } catch {
       f.status = 'ready'
       f.trace.push({ op: 'tool', result: { denied: true } })
+      const retain = this.retain(j, f, 'revoked', null)
       delete f.effect
-      return this.save(j, 'revoked', { frame: f.id })
+      return this.save(j, { kind: 'revoked', detail: { ...actor(f), id: e.id } }, [
+        { ...actor(f), phase: 'revoked', effect: e.id, retain },
+      ])
     }
     f.status = 'executing'
     const timeout = Math.max(1, Math.min(j.budget.timeoutMs, j.expires - this.db.clock()))
     j.lease = { token: uid(), until: this.db.clock() + timeout + 5000 }
-    this.save(j, 'dispatched', { id: e.id, agent: f.agent, name: e.name, digest: e.digest })
+    this.save(j, { kind: 'dispatched', detail: { ...actor(f), id: e.id, name: e.name, digest: e.digest } })
     let result: Value
+    let failed = false
+    const mode = tool.mode
     try {
       result = await timed(timeout, (signal) => tool.run(clone(e.input), { signal, idempotencyKey: e.id }))
-      compact(result, 24000)
+      payload(result, 24000)
     } catch {
-      delete j.lease
-      if (tool.mode === 'effect') {
-        f.status = 'uncertain'
-        return this.save(j, 'uncertain', { id: e.id })
-      }
+      if (mode === 'effect') return this.uncertain(j, f, false)
+      failed = true
       result = { error: 'pure tool failed' }
     }
-    return this.receipt(j, f, result, 'returned')
+    // A failed receipt transaction leaves "dispatched" intact. Never retry the callback here.
+    if (this.db.clock() >= j.lease.until) return this.uncertain(j, f, true)
+    return this.receipt(j, f, result, 'returned', failed)
   }
-  private receipt(j: Job, f: Frame, result: Value, kind: string) {
+  private receipt(j: Job, f: Frame, result: Value, kind: 'returned' | 'reconciled', failed = false) {
     const e = f.effect!
-    compact(result, 24000)
+    payload(result, 24000)
     f.trace.push({ op: 'tool', result: { name: e.name, id: e.id, output: result } })
     f.status = 'ready'
+    const retain = this.retain(j, f, 'result', result)
     delete f.effect
     delete j.lease
-    return this.save(j, kind, { id: e.id, result })
+    return this.save(j, { kind, detail: { ...actor(f), id: e.id, result } }, [
+      { ...actor(f), phase: 'result', effect: e.id, retain, name: e.name, version: e.version,
+        input: e.input, output: result, failed },
+    ])
   }
   reconcile(id: string, effectId: string, confirmedResult: Value) {
     const j = this.read(id),
@@ -534,31 +673,33 @@ export class Engine {
     )
     delete j.lease
     j.stopped = 'cancelled'
-    return this.save(j, 'cancelled', {})
+    return this.save(j, { kind: 'cancelled', detail: {} })
+  }
+  private recover(j: Job) {
+    const executing = j.frames.find(f => f.status === 'executing')
+    if (executing) return this.uncertain(j, executing, true)
+    for (const f of j.frames) if (f.status === 'thinking') f.status = 'ready'
+    delete j.lease
+    return this.save(j, { kind: 'leaseExpired', detail: {} })
   }
   async step(id: string): Promise<Job> {
     let j = this.read(id)
     const at = this.db.clock()
     if (j.lease) {
       if (j.lease.until > at) return j
-      for (const f of j.frames) {
-        if (f.status === 'thinking') f.status = 'ready'
-        if (f.status === 'executing') f.status = 'uncertain'
-      }
-      delete j.lease
-      return this.save(j, 'leaseExpired', {})
+      return this.recover(j)
     }
     if (['done', 'abstained', 'stopped', 'uncertain'].includes(j.status)) return j
     if (at >= j.expires) {
       j.stopped = 'deadline'
-      return this.save(j, 'expired', {})
+      return this.save(j, { kind: 'expired', detail: {} })
     }
     const approved = j.frames.find((f) => f.status === 'approved')
     if (approved) return this.dispatch(j, approved)
     const slots = Math.min(j.budget.parallel, j.budget.calls - j.spent)
     if (!slots) {
       j.stopped = 'model call budget'
-      return this.save(j, 'exhausted', {})
+      return this.save(j, { kind: 'exhausted', detail: {} })
     }
     const ready = j.frames
       .filter((f) => f.status === 'ready')
@@ -579,10 +720,9 @@ export class Engine {
       token = uid()
     j.spent += batch.length
     j.lease = { token, until: at + timeout + 5000 }
-    this.save(
-      j,
-      'reserved',
-      batch.map(({ frame, model, ctx }) => ({
+    this.save(j, {
+      kind: 'reserved',
+      detail: batch.map(({ frame, model, ctx }) => ({
         frame: frame.id,
         model: model.id,
         agent: frame.agent,
@@ -590,40 +730,59 @@ export class Engine {
         used: ctx.memories.hits.map((x) => x.id),
         bytes: size(canonical(ctx)),
       })),
-    )
+    })
     const replies = await Promise.all(
       batch.map(async ({ model, ctx }) => {
         try {
           const result = await timed(timeout, (s) => model.decide(clone(ctx), s))
-          return JSON.parse(compact(result, 24000))
+          return { ok: true as const, action: JSON.parse(payload(result, 24000)) }
         } catch {
-          return { op: 'providerFailure' }
+          return { ok: false as const }
         }
       }),
     )
     return this.db.transaction(() => {
       j = this.read(id)
       if (j.lease?.token !== token) return j
-      delete j.lease
-      if (j.expires <= this.db.clock()) {
+      const now = this.db.clock()
+      if (j.expires <= now) {
+        delete j.lease
         j.stopped = 'deadline'
-        return this.save(j, 'expired', {})
+        return this.save(j, { kind: 'expired', detail: {} })
       }
-      const steps = []
-      for (const [i, { frame, model }] of batch.entries()) {
+      if (j.lease.until <= now) return this.recover(j)
+      delete j.lease
+      const waiting = j.frames.filter(f => f.status === 'join')
+      const steps: Extract<Transition, { kind: 'checkpoint' }>['detail'] = batch.map(({ frame, model }) => ({
+        ...actor(frame), model: model.id, action: undefined,
+      }))
+      const outcomes: Outcome[] = []
+      for (const [i, { frame }] of batch.entries()) {
         const current = j.frames.find((f) => f.id === frame.id)!
-        if (replies[i]?.op === 'providerFailure') {
+        ensure(current.status === 'thinking' && current.agent === frame.agent, 'invalid reservation')
+        const reply = replies[i]
+        const retain = this.retain(j, current, 'frame', reply.ok ? reply.action : null)
+        let result: FrameResult
+        if (!reply.ok) {
           current.status = 'ready'
           current.trace.push({ op: 'error', result: 'model unavailable or invalid JSON' })
           if (current.trace.slice(-2).filter((x) => x.op === 'error').length === 2) {
             current.status = 'abstained'
             current.result = 'two consecutive provider failures'
           }
-        } else this.applyAction(j, current, replies[i])
-        steps.push({ frame: current.id, agent: current.agent, model: model.id, action: replies[i] })
+          result = { kind: 'providerFailure' }
+        } else result = this.applyAction(j, current, reply.action, retain, outcomes)
+        // A savepoint rollback replaces the old frame object.
+        const live = j.frames.find(f => f.id === frame.id)!
+        ensure(live.status !== 'thinking', 'missing frame outcome')
+        steps[i].action = journalAction(result, reply.ok ? reply.action : {}, retain)
+        const submission = !live.parent ? j.submission : undefined
+        if (submission) delete j.submission
+        outcomes.push({ ...actor(live), phase: 'frame', result, retain, submission, goal: live.goal, input: live.input })
       }
-      this.settle(j)
-      return this.save(j, 'checkpoint', steps)
+      outcomes.push(...this.settle(j))
+      const joins = waiting.filter(p => p.status === 'ready').map(actor)
+      return this.save(j, { kind: 'checkpoint', detail: steps, joins }, outcomes)
     })
   }
   /** Advance until terminal, awaiting input, or leased to another driver. Safe across restarts. */

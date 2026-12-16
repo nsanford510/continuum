@@ -1,0 +1,22 @@
+{
+  "chain": "verified",
+  "digest": "8389877d98739643c1d14eb8e362543a9cdfe7a3a14a48858f3403cf6d228d01",
+  "events": 32,
+  "exact": 11,
+  "closedSet": 12,
+  "total": 12,
+  "overlap": "ambiguous",
+  "unseenType": "incompatible",
+  "recorded": {
+    "teacher": 11,
+    "cold": 0,
+    "warm": 7,
+    "resolved": 11,
+    "routed": 3,
+    "direct": 0,
+    "examples": 0,
+    "carried": 12,
+    "facts": 12,
+    "problems": 12
+  }
+}

@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.pdf binary
+# These fixtures and original manifests have byte-level checksums.
+evidence/** -text
+acceptance/** -text
+docs/original/** -text
+package-lock.json -text

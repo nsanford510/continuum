@@ -1,0 +1,145 @@
+{
+  "format": "continuum-local-verification/1",
+  "date": "2026-12-16",
+  "runtime": {
+    "node": "v24.22.3",
+    "platform": "win32",
+    "arch": "x64"
+  },
+  "source": {
+    "baseline": "v0.1.0",
+    "commit": "4f4410f1b6f96104c1e45837827fd977e5f7a402",
+    "sha256List": "../docs/original/checksums.json",
+    "checksumsSha256": "59f89c271f7b51784725abbf4c67aa11c9e7fbcd7d122ae25dca0a4f06f55009",
+    "verifiedFiles": 47,
+    "verifiedCurrentEvidence": 10
+  },
+  "results": {
+    "original": 33,
+    "initialFailingTests": 2,
+    "current": 70,
+    "failed": 0,
+    "exactFacts": [
+      11,
+      12
+    ],
+    "closedSet": [
+      12,
+      12
+    ],
+    "auditIdentical": true,
+    "replayIdentical": true,
+    "scriptedHandoff": {
+      "controllerCalls": 4,
+      "decisions": 5,
+      "pending": 4,
+      "missing": 0,
+      "unexpected": 0
+    },
+    "liveInference": false
+  },
+  "commands": [
+    {
+      "cwd": "..",
+      "cmd": "node --test test/*.test.ts",
+      "log": "baseline/test.log",
+      "exitCode": 0,
+      "stage": "supplied version"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node lab/audit.ts",
+      "log": "baseline/audit.log",
+      "exitCode": 0,
+      "stage": "supplied version"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node lab/replay.ts",
+      "log": "baseline/replay.log",
+      "exitCode": 0,
+      "stage": "supplied version"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node lab/demo.ts",
+      "log": "baseline/demo.log",
+      "exitCode": 0,
+      "stage": "supplied version"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node --test test/coverage.test.ts",
+      "log": "baseline/red.log",
+      "exitCode": 1,
+      "stage": "initial failing coverage test"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node --test test/*.test.ts",
+      "log": "current/test.log",
+      "exitCode": 0,
+      "stage": "current"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node lab/audit.ts",
+      "log": "current/audit.log",
+      "exitCode": 0,
+      "stage": "current"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node lab/replay.ts",
+      "log": "current/replay.log",
+      "exitCode": 0,
+      "stage": "current"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node lab/demo.ts",
+      "log": "current/demo.log",
+      "exitCode": 0,
+      "stage": "current"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node lab/turns.ts",
+      "log": "current/turns.log",
+      "exitCode": 0,
+      "stage": "current"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node lab/turns.ts --json",
+      "log": "current/turns.json",
+      "exitCode": 0,
+      "stage": "current"
+    },
+    {
+      "cwd": "..",
+      "cmd": "node results/verify.mjs",
+      "log": "current/verify.log",
+      "exitCode": 0,
+      "stage": "current"
+    }
+  ],
+  "algorithm": "SHA-256",
+  "files": {
+    "README.md": "5bc67586567fee0e56c41c2ec9343b3c4ae81de4b9fb4a4f5ab661a689979d83",
+    "baseline/audit.log": "715950ba7b6fcc2eb091214e08b6aeb78e9dc978143a25f94b74dee17a284d4d",
+    "baseline/demo.log": "eb8812dc2e5b4eb5e6a5b247aec3b0e37aa9dfba90d5d6b2ee51114f4b7e7011",
+    "baseline/red.log": "0c5cfe0a4868040e31c54400ed7a0413f471e564c1379093b537d151bda77c21",
+    "baseline/replay.log": "0a76517fde7d7987038460c93bfcf3167cbde2614472dd663ac7ce13c50442fc",
+    "baseline/test.log": "f625839e02a115c20542385cbd584ea1b71436c00595aef90809ff67fb09f1e6",
+    "current/audit.log": "715950ba7b6fcc2eb091214e08b6aeb78e9dc978143a25f94b74dee17a284d4d",
+    "current/demo.log": "c85f2390276cab14206f5135133c43bc06eea57ce5673abd8be88028a9e692f5",
+    "current/replay.log": "0a76517fde7d7987038460c93bfcf3167cbde2614472dd663ac7ce13c50442fc",
+    "current/test.log": "4d68d7ae07e8c325ed8e61c1ab150bc5f57bb31a42ec796da1074be6034a3cc8",
+    "current/turns.json": "0036e0a739f637f01ec9de6a2deee7bb593695bf85d06527d4d5bb8f56071227",
+    "current/turns.log": "0b2b71b7ae8c00aa454cb0de28a8ea520a6e8ec4416bf7174eaf3af588a92f34",
+    "current/typecheck.log": "c5d69bc331c3dfe8ec35e3f67a5c4f467326970c1c5d75fa8e720ae83c0a5297",
+    "current/verify.log": "7bf65c576b637025e6107dc42acb2dafc484af434c75df58df4e84482c1b51af",
+    "verify.mjs": "6138b66674dac4040ee12cb736a7c030ca08d8091ce120ea7ec5e597cc070a11"
+  }
+}

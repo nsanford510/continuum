@@ -110,6 +110,37 @@ export class Store {
       CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,owner TEXT NOT NULL,rev INTEGER NOT NULL,state TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS journal(run TEXT NOT NULL,seq INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,seq));
     `)
+    // Local orchestration only. History, projection and continuum/1 are unchanged.
+    this.transaction(() => {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS learning_schema(version INTEGER PRIMARY KEY);
+        INSERT INTO learning_schema SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM learning_schema);
+      `)
+      ensure(this.rows('SELECT version FROM learning_schema')[0].version === 1, 'unsupported learning schema')
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS learning_run(
+          world TEXT NOT NULL, run TEXT NOT NULL, firstRevision INTEGER NOT NULL,
+          PRIMARY KEY(world,run));
+        CREATE TABLE IF NOT EXISTS learning_event(
+          world TEXT NOT NULL, agent TEXT NOT NULL, key TEXT NOT NULL, run TEXT NOT NULL,
+          rev INTEGER NOT NULL, frame TEXT NOT NULL, phase TEXT NOT NULL, effect TEXT NOT NULL,
+          outcome TEXT NOT NULL, disposition TEXT NOT NULL, reason TEXT NOT NULL, refs TEXT NOT NULL,
+          policy TEXT NOT NULL, observedAt INTEGER NOT NULL, digest TEXT NOT NULL,
+          PRIMARY KEY(world,agent,key));
+        CREATE INDEX IF NOT EXISTS learning_by_run ON learning_event(world,run,rev);
+        CREATE TABLE IF NOT EXISTS candidate(
+          world TEXT NOT NULL, agent TEXT NOT NULL, id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+          kind TEXT NOT NULL, origin TEXT NOT NULL, firstEvent TEXT NOT NULL, target TEXT NOT NULL,
+          expires INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1,
+          PRIMARY KEY(world,agent,id));
+        CREATE INDEX IF NOT EXISTS novelty ON candidate(world,agent,fingerprint,expires);
+        CREATE TABLE IF NOT EXISTS review_job(
+          world TEXT NOT NULL, agent TEXT NOT NULL, event TEXT NOT NULL, candidate TEXT NOT NULL,
+          checker TEXT NOT NULL, target TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+          attempts INTEGER NOT NULL DEFAULT 0, budget INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(world,agent,event,checker,target), UNIQUE(world,agent,candidate));
+      `)
+    })
   }
   close() {
     this.db.close()

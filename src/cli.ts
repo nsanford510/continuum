@@ -77,11 +77,12 @@ const ops = {
   compute: 'program, input',
   routes: 'input, allowed, query?',
   dispatch: 'input, allowed',
-  start: 'goal, input?, limits?',
+  start: 'goal, input?, limits?, submission?',
   step: 'run',
   drive: 'run',
   status: 'run',
   journal: 'run',
+  learning: 'run',
   cancel: 'run',
   pack: '',
   restore: 'capsule, trustedDigest',
@@ -140,7 +141,7 @@ async function request(r: Record<string, any>) {
     case 'compute':
       return execute(r.program, r.input)
     case 'start':
-      return engine.start(agent, r.goal, r.input, r.limits)
+      return engine.start(agent, r.goal, r.input, r.limits, r.submission)
     case 'step':
     case 'drive':
       ensure(models.default, 'provide --url and --model')
@@ -149,6 +150,8 @@ async function request(r: Record<string, any>) {
       return engine.read(r.run)
     case 'journal':
       return engine.journal(r.run)
+    case 'learning':
+      return engine.learning(r.run)
     case 'cancel':
       return engine.cancel(r.run)
     case 'pack':

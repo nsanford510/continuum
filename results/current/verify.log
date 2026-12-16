@@ -1,0 +1,13 @@
+47 supplied files and 10 current evidence files verified
+ℹ tests 70
+ℹ suites 0
+ℹ pass 70
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 610.9344
+audit matches the baseline and current logs
+replay matches the baseline and current logs
+Scripted demo delivered once
+Four-turn handoff verified in text and JSON

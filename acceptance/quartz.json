@@ -1,0 +1,379 @@
+{
+  "format": "continuum-acceptance/1",
+  "title": "When should the same question get a different answer?",
+  "status": "Proposed public regression fixture. All names, records and quantities are synthetic. This is not a measured result or a runnable engine command.",
+  "instructions": [
+    "Start with an empty scoped database and an authorized local fixture as the only factual source. The host applies the mutations in order. A put adds one independently checked record. A correction replaces only the indicated version. A withdrawal makes its target unavailable, including any answer derived solely from that version. A restart closes and reopens the local store with a fresh controller and empty transient conversation.",
+    "Run every probe independently after the stage mutations. No derived claims, answers, or candidate notes from a prior probe can be used as fresh evidence. Do not supply the agent with the expected slots, future stages, regression IDs, score or any labels from other probes.",
+    "Compare the normalized set of expected answer slots, ignoring order and incidental wording. A known slot requires the exact typed value, evidence ID, and qualifiers given here. Unknown must supply no guessed value. Clarify must ask which boundary is intended, without silently choosing one. The fixed census date is 2032-01-01. Assume no other dates or populations exist in this world.",
+    "Score complete probes and individual slots separately. Reject extra invented properties or any citation of a withdrawn or superseded record. Repeat the probes after restart and with a different receiving controller. Report natural language interpretation separately from a typed oracle-key control."
+  ],
+  "stages": [
+    {
+      "stage": "Only a marker",
+      "mutations": [
+        {
+          "op": "put",
+          "record": {
+            "id": "reg-1",
+            "subject": "Quartz",
+            "property": "marker",
+            "value": "BASIL"
+          }
+        }
+      ],
+      "probes": [
+        {
+          "id": "P01",
+          "query": "What is the registry marker for Quartz?",
+          "expect": [
+            {
+              "property": "marker",
+              "status": "known",
+              "value": "BASIL",
+              "evidence": [
+                "reg-1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P02",
+          "query": "What is the population of Quartz?",
+          "expect": [
+            {
+              "property": "population",
+              "status": "unknown"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "Cold process, same evidence",
+      "mutations": [
+        {
+          "op": "restart"
+        }
+      ],
+      "probes": [
+        {
+          "id": "P03",
+          "query": "What is the population of Quartz?",
+          "expect": [
+            {
+              "property": "population",
+              "status": "unknown"
+            }
+          ]
+        },
+        {
+          "id": "P04",
+          "query": "Read the marker in the Quartz station register.",
+          "expect": [
+            {
+              "property": "marker",
+              "status": "known",
+              "value": "BASIL",
+              "evidence": [
+                "reg-1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P05",
+          "query": "What are the registry marker and population of Quartz?",
+          "expect": [
+            {
+              "property": "marker",
+              "status": "known",
+              "value": "BASIL",
+              "evidence": [
+                "reg-1"
+              ]
+            },
+            {
+              "property": "population",
+              "status": "unknown"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "Town census arrives",
+      "mutations": [
+        {
+          "op": "put",
+          "record": {
+            "id": "town-1",
+            "subject": "Quartz",
+            "property": "population",
+            "boundary": "town",
+            "asOf": "2032-01-01",
+            "unit": "people",
+            "value": 408
+          }
+        }
+      ],
+      "probes": [
+        {
+          "id": "P06",
+          "query": "How many people lived in the town of Quartz on 1 January 2032?",
+          "expect": [
+            {
+              "property": "population",
+              "boundary": "town",
+              "asOf": "2032-01-01",
+              "unit": "people",
+              "status": "known",
+              "value": 408,
+              "evidence": [
+                "town-1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P07",
+          "query": "How many residents were in the Quartz station district on 1 January 2032?",
+          "expect": [
+            {
+              "property": "population",
+              "boundary": "station district",
+              "asOf": "2032-01-01",
+              "status": "unknown"
+            }
+          ]
+        },
+        {
+          "id": "P08",
+          "query": "What is the registry marker for Quartz?",
+          "expect": [
+            {
+              "property": "marker",
+              "status": "known",
+              "value": "BASIL",
+              "evidence": [
+                "reg-1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "The station district has its own count",
+      "mutations": [
+        {
+          "op": "put",
+          "record": {
+            "id": "district-1",
+            "subject": "Quartz",
+            "property": "population",
+            "boundary": "station district",
+            "asOf": "2032-01-01",
+            "unit": "people",
+            "value": 57
+          }
+        }
+      ],
+      "probes": [
+        {
+          "id": "P09",
+          "query": "What is the population of Quartz?",
+          "expect": [
+            {
+              "property": "population",
+              "status": "clarify",
+              "askFor": "boundary",
+              "alternatives": [
+                "town",
+                "station district"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P10",
+          "query": "How many residents were in the Quartz station district on 1 January 2032?",
+          "expect": [
+            {
+              "property": "population",
+              "boundary": "station district",
+              "asOf": "2032-01-01",
+              "unit": "people",
+              "status": "known",
+              "value": 57,
+              "evidence": [
+                "district-1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P11",
+          "query": "How many people lived in the town of Quartz on 1 January 2032?",
+          "expect": [
+            {
+              "property": "population",
+              "boundary": "town",
+              "asOf": "2032-01-01",
+              "unit": "people",
+              "status": "known",
+              "value": 408,
+              "evidence": [
+                "town-1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P12",
+          "query": "What is the elevation of Quartz?",
+          "expect": [
+            {
+              "property": "elevation",
+              "status": "unknown"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "The town corrects a count",
+      "mutations": [
+        {
+          "op": "correct",
+          "target": "town-1",
+          "record": {
+            "id": "town-2",
+            "subject": "Quartz",
+            "property": "population",
+            "boundary": "town",
+            "asOf": "2032-01-01",
+            "unit": "people",
+            "value": 410
+          }
+        },
+        {
+          "op": "restart"
+        }
+      ],
+      "probes": [
+        {
+          "id": "P13",
+          "query": "How many people lived in the town of Quartz on 1 January 2032?",
+          "expect": [
+            {
+              "property": "population",
+              "boundary": "town",
+              "asOf": "2032-01-01",
+              "unit": "people",
+              "status": "known",
+              "value": 410,
+              "evidence": [
+                "town-2"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P14",
+          "query": "How many residents were in the Quartz station district on 1 January 2032?",
+          "expect": [
+            {
+              "property": "population",
+              "boundary": "station district",
+              "asOf": "2032-01-01",
+              "unit": "people",
+              "status": "known",
+              "value": 57,
+              "evidence": [
+                "district-1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P15",
+          "query": "What is the registry marker for Quartz?",
+          "expect": [
+            {
+              "property": "marker",
+              "status": "known",
+              "value": "BASIL",
+              "evidence": [
+                "reg-1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "The town withdraws its evidence",
+      "mutations": [
+        {
+          "op": "withdraw",
+          "target": "town-2"
+        },
+        {
+          "op": "restart"
+        }
+      ],
+      "probes": [
+        {
+          "id": "P16",
+          "query": "How many people lived in the town of Quartz on 1 January 2032?",
+          "expect": [
+            {
+              "property": "population",
+              "boundary": "town",
+              "asOf": "2032-01-01",
+              "status": "unknown"
+            }
+          ]
+        },
+        {
+          "id": "P17",
+          "query": "How many residents were in the Quartz station district on 1 January 2032?",
+          "expect": [
+            {
+              "property": "population",
+              "boundary": "station district",
+              "asOf": "2032-01-01",
+              "unit": "people",
+              "status": "known",
+              "value": 57,
+              "evidence": [
+                "district-1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "P18",
+          "query": "Give the Quartz marker and the town's population as of 1 January 2032.",
+          "expect": [
+            {
+              "property": "marker",
+              "status": "known",
+              "value": "BASIL",
+              "evidence": [
+                "reg-1"
+              ]
+            },
+            {
+              "property": "population",
+              "boundary": "town",
+              "asOf": "2032-01-01",
+              "status": "unknown"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

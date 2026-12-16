@@ -1,0 +1,9 @@
+Input "east| moss "   receipt " MOSS "   example "MOSS"
+r3  frame  propose  candidate  unverified_proposal  test-program/1
+r5  frame  apply  candidate  ungraded_receipt  grade-receipt/1  check-selection/1
+r7  frame  tool  none  intent_only
+r9  result  result  candidate  unverified_tool_result  verify-tool/1
+SQLite reopened with a different controller
+r11  frame  abstain  none  no_observable_delta
+The receipt disagrees with the example. Request independent grading.
+4 controller calls, 5 events, 4 pending checks, 0 coverage discrepancies. Original skill unchanged.

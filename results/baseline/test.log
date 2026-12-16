@@ -1,0 +1,41 @@
+✔ transferred knowledge and procedures replay in a fresh database (17.0471ms)
+✔ reference interface returns exact values and rejects shape-only matches (7.9878ms)
+✔ a superseded citation cannot commit after a model returns (5.0618ms)
+✔ practice repairs a verified counterexample and the bad version stays inactive (15.064ms)
+✔ host stream handles malformed requests and operates without a cloud provider (94.0874ms)
+✔ parallel specialists receive only their assigned inputs and join in declared order (34.7638ms)
+✔ a durable tool checkpoint survives a process restart and model swap (49.6992ms)
+✔ uncertain external writes wait for reconciliation and cannot auto-repeat (1.8137ms)
+✔ a revoked tool cannot be dispatched even with a prior approval (1.5876ms)
+✔ denial is final for the pending action (1.2691ms)
+✔ a leased model turn is charged once and a cancelled reply is discarded (0.983ms)
+✔ lease expiry on a model turn permits retry without accepting a late answer (1.1337ms)
+✔ expired external dispatch is uncertain after restart (1.1301ms)
+✔ models cannot bypass budgets, policy, or self-promote proposed code (2.5236ms)
+✔ driver rechecks scope and the provider adapter emits constrained requests (1.2148ms)
+✔ unavailable model stops after two attempts, bounded by the global budget (1.099ms)
+✔ unrelated facts do not intrude into automatic context, but remain discoverable (3.4015ms)
+✔ correction is temporal and invalidates derived records transitively (3.0015ms)
+✔ typed values conflict even when descriptions match (0.8797ms)
+✔ entity qualification restricts automatic citations and travels across a model change (1.9901ms)
+✔ a hypothesis stays provisional and is retired after expiration (1.2835ms)
+✔ ranking honors negative feedback and respects utf8 budgets (3.6681ms)
+✔ embeddings cannot cross incompatible embedding spaces (0.777ms)
+✔ capsule round trip is isolated, anchored and non-destructive (1.5196ms)
+✔ aborted transactions cannot leave an indexed ghost (0.6082ms)
+✔ Intent supports nested, pure data transformations (1.2295ms)
+✔ invalid instructions, runaway maps and huge outputs are rejected (0.4809ms)
+✔ induction solves unseen cases without a model and can abstain (2.1002ms)
+✔ bad candidate fails holdout and cannot reuse that challenge (7.4856ms)
+✔ verified examples autonomously turn into a reusable program (4.551ms)
+✔ counterexamples quarantine a skill with no safe ancestor (2.594ms)
+✔ a simpler challenger that loses on later evidence rolls back to the prior version (2.3395ms)
+✔ closed-set dispatch refuses ambiguity and unseen types (3.4812ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 229.0734

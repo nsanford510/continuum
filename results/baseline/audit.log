@@ -1,0 +1,110 @@
+{
+  "first-capsule": {
+    "digest": "0d8b1d24dfee54877993eaa1ef2dcb397e404f0a9be8a859eb503e6a0edffc02",
+    "activeFacts": 1,
+    "skills": 3
+  },
+  "agent": {
+    "digest": "8389877d98739643c1d14eb8e362543a9cdfe7a3a14a48858f3403cf6d228d01",
+    "activeFacts": 11,
+    "skills": 3
+  },
+  "qualified": {
+    "digest": "3a7db0d244786c18bacb0e8abf3e6960f98be568fc392b342c9b36f570d894e2",
+    "activeFacts": 11,
+    "skills": 3
+  },
+  "transfer": {
+    "teacher": 11,
+    "cold": 0,
+    "warm": 7,
+    "resolved": 11,
+    "direct": 0,
+    "examples": 0,
+    "routed": 3,
+    "carried": 12,
+    "facts": 12,
+    "problems": 12,
+    "replayedClosedSet": 12
+  },
+  "native-initial": [
+    {
+      "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+      "total": 3,
+      "correct": 0,
+      "unanswerable": 0,
+      "falseAnswers": 0
+    },
+    {
+      "model": "SmolLM2-360M-Instruct-Q8_0",
+      "total": 3,
+      "correct": 0,
+      "unanswerable": 0,
+      "falseAnswers": 0
+    }
+  ],
+  "native": [
+    {
+      "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+      "total": 5,
+      "correct": 2,
+      "unanswerable": 2,
+      "falseAnswers": 0
+    },
+    {
+      "model": "SmolLM2-360M-Instruct-Q8_0",
+      "total": 5,
+      "correct": 1,
+      "unanswerable": 2,
+      "falseAnswers": 1
+    }
+  ],
+  "select-initial": [
+    {
+      "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+      "total": 5,
+      "correct": 2,
+      "unanswerable": 2,
+      "falseAnswers": 1
+    },
+    {
+      "model": "SmolLM2-360M-Instruct-Q8_0",
+      "total": 5,
+      "correct": 3,
+      "unanswerable": 2,
+      "falseAnswers": 1
+    }
+  ],
+  "select": [
+    {
+      "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+      "total": 5,
+      "correct": 5,
+      "unanswerable": 2,
+      "falseAnswers": 0
+    },
+    {
+      "model": "SmolLM2-360M-Instruct-Q8_0",
+      "total": 5,
+      "correct": 5,
+      "unanswerable": 2,
+      "falseAnswers": 0
+    }
+  ],
+  "holdout": [
+    {
+      "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+      "total": 12,
+      "correct": 9,
+      "unanswerable": 4,
+      "falseAnswers": 1
+    },
+    {
+      "model": "SmolLM2-360M-Instruct-Q8_0",
+      "total": 12,
+      "correct": 9,
+      "unanswerable": 4,
+      "falseAnswers": 1
+    }
+  ]
+}
