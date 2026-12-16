@@ -7,6 +7,8 @@ import { execute, validate } from './intent.ts'
 import { routes } from './route.ts'
 import { commitLearning, inspectLearning, previousReference } from './learning.ts'
 import type { FrameResult, LearningPolicy, Outcome, Submission, Transition } from './learning.ts'
+import { direct } from './direct.ts'
+import type { DirectRequest } from './direct.ts'
 
 export type Tool = {
   version: string
@@ -218,6 +220,9 @@ export class Engine {
   }
   school(agent: string) {
     return new School(this.db, this.scope(agent))
+  }
+  direct(agent: string, operationId: string, request: DirectRequest) {
+    return direct(this.db, this.scope(agent), operationId, request, this.host.learning)
   }
   private role(agent: string) {
     return lookup(this.host.roles, agent)

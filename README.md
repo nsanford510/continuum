@@ -1,4 +1,5 @@
-# Continuum
+
+ # Continuum
 
 An experimental, local-first agent runtime for carrying evidence and executable procedures across model changes. Its public interfaces are a TypeScript library and a JSON-lines host process. It makes no network calls during normal offline execution. There is no hosted service, background daemon, bundled model or connection to an existing application.
 

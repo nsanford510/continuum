@@ -31,8 +31,8 @@ export type Result = {
   skill?: Skill
 }
 type Head = { id: string | null; blocked: string[] }
-type Receipt = { id: string; contract: string; skill: string; input: Value; output: Value; at: number }
-type Grade = { id: string; correct: boolean; settled: string | null; stale: boolean }
+export type Receipt = { id: string; contract: string; skill: string; input: Value; output: Value; at: number }
+export type Grade = { id: string; correct: boolean; settled: string | null; stale: boolean }
 const test = (p: Program, e: Pair) => {
   try {
     return equal(execute(p, e.input), e.expected)

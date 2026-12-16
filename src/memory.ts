@@ -1,5 +1,6 @@
 import { canonical, ensure, ident, sha, size, str, terms, uid, scopeKey, Store } from './store.ts'
 import type { Patch, Scope, Value } from './store.ts'
+import { blocked } from './lineage.ts'
 
 export type Kind = 'fact' | 'preference' | 'failure' | 'episode' | 'procedure' | 'relation' | 'note'
 export type Vector = { space: string; values: number[] }
@@ -91,12 +92,13 @@ export class Mind {
     const map = new Map<string, Memory>()
     for (const e of this.db.entries(this.who))
       if (e.at <= at) for (const p of e.changes) if (p.table === 'memory') map.set(p.id, p.value as Memory)
-    return [...map.values()]
+    // Withdrawal is a present-day restriction, including on historical reads.
+    return [...map.values()].filter(m => !blocked(this.db, this.who, 'memory', m.id))
   }
   private keyed(kind: Kind, key: string): Memory[] {
     return this.db
       .rows(
-        "SELECT value FROM projection WHERE owner=? AND section='memory' AND json_extract(value,'$.kind')=? AND json_extract(value,'$.key')=? ORDER BY seq DESC",
+        "SELECT value FROM live_projection WHERE owner=? AND section='memory' AND json_extract(value,'$.kind')=? AND json_extract(value,'$.key')=? ORDER BY seq DESC",
         scopeKey(this.who),
         kind,
         key,
@@ -192,11 +194,12 @@ export class Mind {
       source: m.source,
     }
   }
-  note(text: string, source: string) {
+  note(text: string, source: string, depends?: string[]) {
     return this.observe({
       key: 'hypothesis.' + sha(text).slice(0, 16),
       text,
       source,
+      depends,
       kind: 'note',
       expires: this.db.clock() + 7 * 86400000,
     })
@@ -250,7 +253,7 @@ export class Mind {
     if (opt.at === undefined && q.length) {
       const expr = q.map((t) => '"' + t + '"').join(' OR ')
       const sql =
-        "SELECT p.key,p.value FROM recall JOIN projection p ON p.owner=recall.owner AND p.section='memory' AND p.key=recall.key WHERE recall.owner=? AND recall MATCH ?"
+        "SELECT p.key,p.value FROM recall JOIN live_projection p ON p.owner=recall.owner AND p.section='memory' AND p.key=recall.key WHERE recall.owner=? AND recall MATCH ?"
       for (const row of this.db.rows(sql, scopeKey(this.who), expr)) {
         stem.add(row.key)
         candidates.push(JSON.parse(row.value))

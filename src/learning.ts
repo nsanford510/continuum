@@ -1,6 +1,7 @@
 import { canonical, ensure, sha, uid } from './store.ts'
 import type { Scope, Store, Value } from './store.ts'
 import type { Action } from './model.ts'
+import type { FeedbackResult } from './feedback.ts'
 
 type Actor = { agent: string; frame: string }
 type ToolRef = Actor & { id: string }
@@ -8,7 +9,7 @@ export type Submission = { kind: 'correction' | 'observation'; source: string }
 export type LearningPolicy = {
   version: string
   retain: (event: Scope & {
-    run: string; frame: string; goal: string; input: Value; phase: Phase; observation: unknown
+    run: string; frame: string; goal: string; input: Value; phase: Phase | 'feedback'; observation: unknown
     submission?: Submission; tool?: { name: string; version: string }
   }) => boolean
 }
@@ -23,7 +24,8 @@ export type Transition =
   | { kind: 'returned' | 'reconciled'; detail: ToolRef & { result: Value } }
 
 export type FrameResult =
-  | { kind: 'recall' | 'resolve' | 'abstain' | 'compute' | 'delegate' }
+  | { kind: 'recall' | 'abstain' | 'compute' | 'delegate' }
+  | { kind: 'resolve'; evidence?: string[] }
   | { kind: 'tool'; effect: string }
   | { kind: 'answer'; value: Value }
   | { kind: 'note' | 'propose'; ref?: string; content: unknown }
@@ -33,10 +35,10 @@ export type FrameResult =
   | { kind: 'providerFailure' }
 
 type EffectPhase = 'denied' | 'revoked' | 'uncertain' | 'result'
-type Phase = 'frame' | 'join' | EffectPhase
+type Phase = 'frame' | 'direct' | 'join' | EffectPhase
 type Slot = Actor & { phase: Phase; effect?: string }
 export type Outcome = Actor & { retain: boolean } & (
-  | { phase: 'frame'; result: FrameResult; goal: string; input: Value; submission?: Submission }
+  | { phase: 'frame' | 'direct'; result: FrameResult; goal: string; input: Value; submission?: Submission }
   | { phase: 'join'; children: string[] }
   | { phase: Exclude<EffectPhase, 'result'>; effect: string }
   | { phase: 'result'; effect: string; name: string; version: string; input: Value; output: Value; failed: boolean }
@@ -49,12 +51,14 @@ export type LearningEvent = Scope & Slot & {
 }
 export type Review = {
   agent: string; event: string; candidate: string; kind: string; origin: string; policy: string
-  checker: string; target: string; state: 'pending' | 'expired'
+  checker: string; target: string; state: 'pending' | 'expired' | 'leased' | 'unresolved' | 'cancelled' | 'completed'
+  leaseUntil: number; nextDue: number; lastFailure: string
   attempts: number; budget: number; expires: number; ageMs: number
 }
 export type LearningReport = {
   schema: 'learning-report/1'; world: string; run: string; revision: number; firstRevision: number | null
   events: LearningEvent[]; pending: Review[]; expired: Review[]; missing: string[]; unexpected: string[]
+  reviews: Review[]; feedback: FeedbackResult[]
 }
 
 function expected(t: Transition): Slot[] {
@@ -92,6 +96,7 @@ function unreachable(_: never): never {
 function identity(run: Run, slot: Slot) {
   // A dispatch can finish normally OR by reconciliation. Both use one result key.
   const { agent, frame, effect, phase } = slot
+  if (phase === 'direct') return canonical([run.world, agent, frame, phase])
   return canonical([run.world, agent, run.id, effect ?? run.rev, frame, phase])
 }
 
@@ -142,8 +147,9 @@ function classifyFrame(r: FrameResult, goal: string, input: Value): Decision {
       ] }
     case 'tool':
       return { reason: 'intent_only', refs: [r.effect], items: [] }
-    case 'recall':
     case 'resolve':
+      return { reason: 'no_observable_delta', refs: r.evidence ?? [], items: [] }
+    case 'recall':
     case 'abstain':
     case 'compute':
     case 'delegate':
@@ -155,6 +161,7 @@ function classifyFrame(r: FrameResult, goal: string, input: Value): Decision {
 
 function classify(db: Store, run: Run, o: Outcome): Decision {
   switch (o.phase) {
+    case 'direct':
     case 'frame': {
       const d = classifyFrame(o.result, o.goal, o.input)
       if (o.submission) {
@@ -243,7 +250,7 @@ function record(db: Store, run: Run, o: Outcome, policy: string, at: number) {
   const event: LearningEvent = {
     world: run.world, agent: o.agent, run: run.id, rev: run.rev, frame: o.frame, phase: o.phase,
     effect: 'effect' in o ? o.effect : undefined, key, policy, observedAt: at,
-    outcome: o.phase === 'frame' ? o.result.kind : o.phase,
+    outcome: 'result' in o ? o.result.kind : o.phase,
     disposition: 'withheld', reason: 'retention_denied', refs: [],
   }
   const digest = sha(canonical([policy, o.retain ? o : { withheld: true, outcome: event.outcome }]))
@@ -270,6 +277,19 @@ function record(db: Store, run: Run, o: Outcome, policy: string, at: number) {
     run.world, event.agent, key, run.id, run.rev, o.frame, o.phase, event.effect ?? '',
     event.outcome, event.disposition, event.reason, canonical(event.refs), policy, at, digest,
   ).changes === 1, 'learning event write failed')
+}
+
+export function recordDirect(
+  db: Store, scope: Scope, operationId: string, request: unknown, result: FrameResult, policy: string,
+) {
+  ensure(db.db.isTransaction, 'direct decision requires transaction')
+  const run = { world: scope.world, id: canonical(['direct', scope.agent, operationId]), rev: 1 }
+  const out: Outcome = {
+    agent: scope.agent, phase: 'direct', frame: operationId, goal: result.kind,
+    input: request as Value, retain: true, result,
+  }
+  record(db, run, out, policy, db.clock())
+  return identity(run, out)
 }
 
 export function commitLearning(
@@ -312,19 +332,33 @@ export function inspectLearning(db: Store, run: Run): LearningReport {
   for (const e of events) {
     if (identity({ world, id, rev: e.rev }, e) !== e.key || !wanted.delete(e.key)) unexpected.push(e.key)
   }
-  const now = db.clock()
-  const reviews = db.rows(
-    `SELECT j.agent,j.event,j.candidate,c.kind,c.origin,e.policy,j.checker,j.target,
-       CASE WHEN c.expires<=? THEN 'expired' ELSE j.state END AS state,
-       j.attempts,j.budget,c.expires,max(0,?-e.observedAt) AS ageMs
-     FROM review_job j JOIN learning_event e ON e.world=j.world AND e.agent=j.agent AND e.key=j.event
-     JOIN candidate c ON c.world=j.world AND c.agent=j.agent AND c.id=j.candidate
-     WHERE e.world=? AND e.run=? AND e.rev<=? AND j.state='pending' ORDER BY e.rev,j.rowid`, now, now, world, id, run.rev,
-  ) as Review[]
+  const { reviews, feedback } = reviewReport(db, { world, id, rev: run.rev })
   return {
-    schema: 'learning-report/1', world, run: id, revision: run.rev, firstRevision, events,
-    pending: reviews.filter(job => job.state === 'pending'),
+    schema: 'learning-report/1', world, run: id, revision: run.rev, firstRevision, events, reviews, feedback,
+    pending: reviews.filter(job => job.state === 'pending' || job.state === 'leased'),
     expired: reviews.filter(job => job.state === 'expired'),
     missing: [...wanted], unexpected,
   }
+}
+
+export function reviewReport(db: Store, scope: Scope | Run) {
+  const now = db.clock()
+  const run = 'id' in scope
+  const where = run ? 'e.world=? AND e.run=? AND e.rev<=?' : 'e.world=? AND e.agent=?'
+  const args = run ? [scope.world, scope.id, scope.rev] : [scope.world, scope.agent]
+  const reviews = db.rows(
+    `SELECT j.agent,j.event,j.candidate,c.kind,c.origin,e.policy,j.checker,j.target,
+       CASE WHEN c.expires<=? AND j.state IN ('pending','leased') THEN 'expired' ELSE j.state END AS state,
+       j.attempts,j.budget,c.expires,max(0,?-e.observedAt) AS ageMs,j.leaseUntil,j.nextDue,j.lastFailure
+     FROM review_job j JOIN learning_event e ON e.world=j.world AND e.agent=j.agent AND e.key=j.event
+     JOIN candidate c ON c.world=j.world AND c.agent=j.agent AND c.id=j.candidate
+     WHERE ${where} ORDER BY e.rowid,j.rowid`, now, now, ...args,
+  ) as Review[]
+  const feedback = db.rows(
+    run ? `SELECT f.result FROM feedback_event f JOIN learning_event e
+           ON f.world=e.world AND f.agent=e.agent AND f.event=e.key WHERE ${where} ORDER BY f.rowid`
+        : 'SELECT result FROM feedback_event WHERE world=? AND agent=? ORDER BY rowid',
+    ...args,
+  ).map(row => JSON.parse(row.result) as FeedbackResult)
+  return { reviews, feedback }
 }

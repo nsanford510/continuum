@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { indexRoots, initLineage, registerExport } from './lineage.ts'
+import { initDirect } from './direct.ts'
 
 export type Value = null | boolean | number | string | Value[] | { [key: string]: Value }
 export type Scope = { world: string; agent: string }
@@ -116,7 +118,8 @@ export class Store {
         CREATE TABLE IF NOT EXISTS learning_schema(version INTEGER PRIMARY KEY);
         INSERT INTO learning_schema SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM learning_schema);
       `)
-      ensure(this.rows('SELECT version FROM learning_schema')[0].version === 1, 'unsupported learning schema')
+      const version = this.rows('SELECT version FROM learning_schema')[0].version
+      ensure(version === 1 || version === 2, 'unsupported learning schema')
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS learning_run(
           world TEXT NOT NULL, run TEXT NOT NULL, firstRevision INTEGER NOT NULL,
@@ -140,6 +143,36 @@ export class Store {
           attempts INTEGER NOT NULL DEFAULT 0, budget INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY(world,agent,event,checker,target), UNIQUE(world,agent,candidate));
       `)
+      if (version === 1) {
+        this.db.exec(`
+          ALTER TABLE review_job ADD COLUMN lease TEXT NOT NULL DEFAULT '';
+          ALTER TABLE review_job ADD COLUMN leaseUntil INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE review_job ADD COLUMN nextDue INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE review_job ADD COLUMN lastFailure TEXT NOT NULL DEFAULT '';
+          ALTER TABLE review_job ADD COLUMN fixtureSource TEXT NOT NULL DEFAULT '';
+          ALTER TABLE review_job ADD COLUMN fixtureVersion TEXT NOT NULL DEFAULT '';
+          UPDATE learning_schema SET version=2;
+        `)
+      }
+      this.db.exec(`
+        CREATE INDEX IF NOT EXISTS due_reviews ON review_job(world,agent,checker,state,nextDue);
+        CREATE TABLE IF NOT EXISTS feedback_event(
+          world TEXT NOT NULL, agent TEXT NOT NULL, key TEXT NOT NULL, source TEXT NOT NULL,
+          externalId TEXT NOT NULL, digest TEXT NOT NULL, event TEXT NOT NULL,
+          observedAt INTEGER NOT NULL, result TEXT NOT NULL,
+          PRIMARY KEY(world,agent,source,externalId), UNIQUE(world,agent,key));
+        CREATE INDEX IF NOT EXISTS feedback_by_event ON feedback_event(world,agent,event);
+        CREATE TABLE IF NOT EXISTS review_result(
+          world TEXT NOT NULL, agent TEXT NOT NULL, candidate TEXT NOT NULL,
+          feedback TEXT NOT NULL, checker TEXT NOT NULL, target TEXT NOT NULL,
+          PRIMARY KEY(world,agent,candidate));
+        CREATE TABLE IF NOT EXISTS repair_queue(
+          world TEXT NOT NULL, agent TEXT NOT NULL, contract TEXT NOT NULL,
+          description TEXT NOT NULL, source TEXT NOT NULL, policy TEXT NOT NULL, triggerKey TEXT NOT NULL,
+          PRIMARY KEY(world,agent,contract));
+      `)
+      initDirect(this)
+      initLineage(this)
     })
   }
   close() {
@@ -166,7 +199,7 @@ export class Store {
   }
   get<T>(s: Scope, table: Table, key: string): T | undefined {
     const row = this.rows(
-      'SELECT value FROM projection WHERE owner=? AND section=? AND key=?',
+      'SELECT value FROM live_projection WHERE owner=? AND section=? AND key=?',
       scopeKey(s),
       table,
       key,
@@ -175,14 +208,14 @@ export class Store {
   }
   list<T>(s: Scope, table: Table): T[] {
     return this.rows(
-      'SELECT value FROM projection WHERE owner=? AND section=? ORDER BY seq DESC,key',
+      'SELECT value FROM live_projection WHERE owner=? AND section=? ORDER BY seq DESC,key',
       scopeKey(s),
       table,
     ).map((r) => JSON.parse(r.value))
   }
   byContract<T>(s: Scope, table: Table, contract: string): T[] {
     return this.rows(
-      "SELECT value FROM projection WHERE owner=? AND section=? AND json_extract(value,'$.contract')=? ORDER BY seq DESC",
+      "SELECT value FROM live_projection WHERE owner=? AND section=? AND json_extract(value,'$.contract')=? ORDER BY seq DESC",
       scopeKey(s),
       table,
       ident(contract),
@@ -207,6 +240,7 @@ export class Store {
           this.run('INSERT INTO recall(owner,key,terms) VALUES(?,?,?)', owner, id, str(tokens, 32768))
       }
     }
+    indexRoots(this, owner, e)
   }
   append(s: Scope, kind: string, data: unknown, changes: Patch[] = []): Entry {
     return this.transaction(() => {
@@ -234,11 +268,14 @@ export class Store {
     ).map((r) => JSON.parse(r.entry))
   }
   pack(s: Scope): Capsule {
-    const entries = this.entries(s)
-    const body = { format: 'continuum/1' as const, source: scopeKey(s), entries }
-    const capsule = { ...body, digest: sha(canonical(body)) }
-    verifyCapsule(capsule)
-    return capsule
+    return this.transaction(() => {
+      const entries = this.entries(s)
+      const body = { format: 'continuum/1' as const, source: scopeKey(s), entries }
+      const capsule = { ...body, digest: sha(canonical(body)) }
+      verifyCapsule(capsule)
+      registerExport(this, s, capsule.digest, entries.length)
+      return capsule
+    })
   }
   restore(s: Scope, capsule: Capsule, trustedDigest: string) {
     ensure(capsule.digest === trustedDigest, 'capsule digest is not the trusted digest')
