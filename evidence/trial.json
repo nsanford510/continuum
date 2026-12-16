@@ -1,0 +1,861 @@
+{
+  "started": "2026-12-16T19:16:12.981Z",
+  "finished": "2026-12-16T19:16:29.359Z",
+  "models": {
+    "teacher": {
+      "name": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+      "file": "qwen.gguf",
+      "hash": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+    },
+    "receiver": {
+      "name": "SmolLM2-360M-Instruct-Q8_0",
+      "file": "smol.gguf",
+      "hash": "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201"
+    }
+  },
+  "digest": "8389877d98739643c1d14eb8e362543a9cdfe7a3a14a48858f3403cf6d228d01",
+  "scores": {
+    "teacher": 11,
+    "cold": 0,
+    "warm": 7,
+    "resolved": 11,
+    "routed": 3,
+    "direct": 0,
+    "examples": 0,
+    "carried": 12,
+    "facts": 12,
+    "problems": 12
+  },
+  "teacher": [
+    {
+      "station": "Nacre",
+      "expected": "UMBER",
+      "answer": "MBER",
+      "evidence": 0,
+      "accepted": false
+    },
+    {
+      "station": "Ibis",
+      "expected": "GLASS",
+      "answer": "GLASS",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Lyra",
+      "expected": "MINT",
+      "answer": "MINT",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Orbit",
+      "expected": "COPPER",
+      "answer": "COPPER",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Birch",
+      "expected": "CLOUD",
+      "answer": "CLOUD",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Quartz",
+      "expected": "BASIL",
+      "answer": "BASIL",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Moss",
+      "expected": "DENIM",
+      "answer": "DENIM",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Tern",
+      "expected": "WHEAT",
+      "answer": "WHEAT",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Mica",
+      "expected": "PLUM",
+      "answer": "PLUM",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Indigo",
+      "expected": "SAND",
+      "answer": "SAND",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Reed",
+      "expected": "VELVET",
+      "answer": "VELVET",
+      "evidence": 0,
+      "accepted": true
+    },
+    {
+      "station": "Thyme",
+      "expected": "ONYX",
+      "answer": "ONYX",
+      "evidence": 0,
+      "accepted": true
+    }
+  ],
+  "proposals": [
+    {
+      "contract": "badge",
+      "modelOutput": "FLY",
+      "candidate": false,
+      "modelGrade": "invalid program",
+      "outcome": {
+        "status": "promoted",
+        "reason": "first verified candidate",
+        "passed": 7,
+        "total": 7,
+        "skill": {
+          "id": "bbec835a-c674-48a9-bda8-95eb900bd2a5",
+          "contract": "badge",
+          "hash": "eb353a04d0b5ef817283b46f50d8aea052735c1d0ac99c722dddd8b624f5d530",
+          "program": [
+            [
+              "upper"
+            ],
+            [
+              "split",
+              "|"
+            ],
+            [
+              "at",
+              -1
+            ]
+          ],
+          "source": "induction",
+          "at": 1797448577053,
+          "parent": null,
+          "proof": {
+            "train": 4,
+            "sealed": 3,
+            "regression": 0,
+            "digest": "82b48de0dcf1a9f13d2a4f70083d1adaf9d55d2a38d5afd878a000454e9af92e"
+          },
+          "description": "Use the final pipe-delimited field, converted to uppercase."
+        }
+      }
+    },
+    {
+      "contract": "total",
+      "modelOutput": "18",
+      "candidate": false,
+      "modelGrade": "invalid program",
+      "outcome": {
+        "status": "promoted",
+        "reason": "first verified candidate",
+        "passed": 7,
+        "total": 7,
+        "skill": {
+          "id": "d3c8d661-f46d-4734-a4f1-9b14d3b984dc",
+          "contract": "total",
+          "hash": "ccd847fef3c888d14e6b5e8786011afc42fbeb02453e5c77b807186beb453bc2",
+          "program": [
+            [
+              "unique"
+            ],
+            [
+              "sum"
+            ]
+          ],
+          "source": "induction",
+          "at": 1797448577285,
+          "parent": null,
+          "proof": {
+            "train": 4,
+            "sealed": 3,
+            "regression": 0,
+            "digest": "0f4e85c431f9e2f4db78fae7060cf2837d07b009f8a2953b899ba7f067e8e99f"
+          },
+          "description": "Sum the distinct numbers only. Count duplicates once."
+        }
+      }
+    },
+    {
+      "contract": "readings",
+      "modelOutput": "5",
+      "candidate": false,
+      "modelGrade": "invalid program",
+      "outcome": {
+        "status": "promoted",
+        "reason": "first verified candidate",
+        "passed": 7,
+        "total": 7,
+        "skill": {
+          "id": "60092f1c-be93-47fe-b1e1-7139b4ecfbb8",
+          "contract": "readings",
+          "hash": "7a0036dd606699a71323fec462eb4f72d487642d1299e3a97dc44d56e89a17db",
+          "program": [
+            [
+              "get",
+              "samples"
+            ],
+            [
+              "map",
+              [
+                [
+                  "get",
+                  "v"
+                ]
+              ]
+            ],
+            [
+              "sum"
+            ]
+          ],
+          "source": "induction",
+          "at": 1797448577536,
+          "parent": null,
+          "proof": {
+            "train": 4,
+            "sealed": 3,
+            "regression": 0,
+            "digest": "1709b72fe3c3521e1111675f0c1cd88ab448be5f2e893a2d7f506f6c08fcb6cf"
+          },
+          "description": "Sum all v fields in the samples array."
+        }
+      }
+    }
+  ],
+  "retrieval": [
+    {
+      "station": "Nacre",
+      "expected": "UMBER",
+      "cold": "Nacre",
+      "warm": "Nacre",
+      "evidence": 0,
+      "resolved": null
+    },
+    {
+      "station": "Ibis",
+      "expected": "GLASS",
+      "cold": "Ibis",
+      "warm": "Station Ibis",
+      "evidence": 1,
+      "resolved": "GLASS"
+    },
+    {
+      "station": "Lyra",
+      "expected": "MINT",
+      "cold": "LYRA",
+      "warm": "MINT",
+      "evidence": 1,
+      "resolved": "MINT"
+    },
+    {
+      "station": "Orbit",
+      "expected": "COPPER",
+      "cold": "Orbit",
+      "warm": "COPPER",
+      "evidence": 1,
+      "resolved": "COPPER"
+    },
+    {
+      "station": "Birch",
+      "expected": "CLOUD",
+      "cold": "BIRCH",
+      "warm": "CLOUD",
+      "evidence": 1,
+      "resolved": "CLOUD"
+    },
+    {
+      "station": "Quartz",
+      "expected": "BASIL",
+      "cold": "QUARTZ",
+      "warm": "BASIL",
+      "evidence": 1,
+      "resolved": "BASIL"
+    },
+    {
+      "station": "Moss",
+      "expected": "DENIM",
+      "cold": "Moss",
+      "warm": "Station Moss",
+      "evidence": 1,
+      "resolved": "DENIM"
+    },
+    {
+      "station": "Tern",
+      "expected": "WHEAT",
+      "cold": "Tern",
+      "warm": "WHEAT",
+      "evidence": 1,
+      "resolved": "WHEAT"
+    },
+    {
+      "station": "Mica",
+      "expected": "PLUM",
+      "cold": "Mica",
+      "warm": "PLUM",
+      "evidence": 1,
+      "resolved": "PLUM"
+    },
+    {
+      "station": "Indigo",
+      "expected": "SAND",
+      "cold": "INDIGO",
+      "warm": "Station Indigo",
+      "evidence": 1,
+      "resolved": "SAND"
+    },
+    {
+      "station": "Reed",
+      "expected": "VELVET",
+      "cold": "Reed",
+      "warm": "velvet",
+      "evidence": 1,
+      "resolved": "VELVET"
+    },
+    {
+      "station": "Thyme",
+      "expected": "ONYX",
+      "cold": "Thyme",
+      "warm": "ONYX",
+      "evidence": 1,
+      "resolved": "ONYX"
+    }
+  ],
+  "procedural": [
+    {
+      "contract": "badge",
+      "input": "a|blue|moss",
+      "expected": "MOSS",
+      "zero": "blue",
+      "few": "SEA",
+      "carried": "MOSS",
+      "passed": true,
+      "choice": "badge",
+      "routed": "MOSS",
+      "routedPass": true
+    },
+    {
+      "contract": "badge",
+      "input": "oak|kIte",
+      "expected": "KITE",
+      "zero": "oak",
+      "few": "FERN",
+      "carried": "KITE",
+      "passed": true,
+      "choice": "skip",
+      "routed": null,
+      "routedPass": false
+    },
+    {
+      "contract": "badge",
+      "input": "one|two|three|otter",
+      "expected": "OTTER",
+      "zero": "otter",
+      "few": "one|two|three|otter",
+      "carried": "OTTER",
+      "passed": true,
+      "choice": "badge",
+      "routed": "OTTER",
+      "routedPass": true
+    },
+    {
+      "contract": "badge",
+      "input": "p|Lark",
+      "expected": "LARK",
+      "zero": "p|Lark",
+      "few": "p",
+      "carried": "LARK",
+      "passed": true,
+      "choice": "badge",
+      "routed": "LARK",
+      "routedPass": true
+    },
+    {
+      "contract": "total",
+      "input": [
+        3,
+        4,
+        3,
+        4,
+        5
+      ],
+      "expected": 12,
+      "zero": "?345",
+      "few": "?10",
+      "carried": 12,
+      "passed": true,
+      "choice": "badge",
+      "routed": null,
+      "routedPass": false
+    },
+    {
+      "contract": "total",
+      "input": [
+        7,
+        7,
+        7,
+        8
+      ],
+      "expected": 15,
+      "zero": "[abstained]",
+      "few": "./result.json",
+      "carried": 15,
+      "passed": true,
+      "choice": "badge",
+      "routed": null,
+      "routedPass": false
+    },
+    {
+      "contract": "total",
+      "input": [
+        0,
+        -1,
+        5,
+        -1
+      ],
+      "expected": 4,
+      "zero": "",
+      "few": "",
+      "carried": 4,
+      "passed": true,
+      "choice": "readings",
+      "routed": null,
+      "routedPass": false
+    },
+    {
+      "contract": "total",
+      "input": [
+        12,
+        12,
+        9,
+        4
+      ],
+      "expected": 25,
+      "zero": "./12.12.9.4",
+      "few": "",
+      "carried": 25,
+      "passed": true,
+      "choice": "badge",
+      "routed": null,
+      "routedPass": false
+    },
+    {
+      "contract": "readings",
+      "input": {
+        "samples": [
+          {
+            "v": 9
+          },
+          {
+            "v": 6
+          },
+          {
+            "v": 1
+          }
+        ]
+      },
+      "expected": 16,
+      "zero": ".sum(samples[0][",
+      "few": "",
+      "carried": 16,
+      "passed": true,
+      "choice": "badge",
+      "routed": null,
+      "routedPass": false
+    },
+    {
+      "contract": "readings",
+      "input": {
+        "samples": [
+          {
+            "v": 0
+          },
+          {
+            "v": 13
+          }
+        ]
+      },
+      "expected": 13,
+      "zero": "",
+      "few": "",
+      "carried": 13,
+      "passed": true,
+      "choice": "badge",
+      "routed": null,
+      "routedPass": false
+    },
+    {
+      "contract": "readings",
+      "input": {
+        "samples": [
+          {
+            "v": -4
+          },
+          {
+            "v": 9
+          }
+        ]
+      },
+      "expected": 5,
+      "zero": "{sum of v fields in samples array}",
+      "few": "",
+      "carried": 5,
+      "passed": true,
+      "choice": "badge",
+      "routed": null,
+      "routedPass": false
+    },
+    {
+      "contract": "readings",
+      "input": {
+        "samples": [
+          {
+            "v": 8
+          },
+          {
+            "v": 8
+          },
+          {
+            "v": 3
+          }
+        ]
+      },
+      "expected": 19,
+      "zero": "",
+      "few": "",
+      "carried": 19,
+      "passed": true,
+      "choice": "badge",
+      "routed": null,
+      "routedPass": false
+    }
+  ],
+  "suites": {
+    "badge": {
+      "rule": "Use the final pipe-delimited field, converted to uppercase.",
+      "train": [
+        {
+          "input": "red|fly",
+          "expected": "FLY"
+        },
+        {
+          "input": "oak|green",
+          "expected": "GREEN"
+        },
+        {
+          "input": "a|b|fern",
+          "expected": "FERN"
+        },
+        {
+          "input": "k|Sea",
+          "expected": "SEA"
+        }
+      ],
+      "sealed": [
+        {
+          "input": "red|oak|Sun",
+          "expected": "SUN"
+        },
+        {
+          "input": "sky|pine",
+          "expected": "PINE"
+        },
+        {
+          "input": "b|Q",
+          "expected": "Q"
+        }
+      ],
+      "test": [
+        {
+          "input": "a|blue|moss",
+          "expected": "MOSS"
+        },
+        {
+          "input": "oak|kIte",
+          "expected": "KITE"
+        },
+        {
+          "input": "one|two|three|otter",
+          "expected": "OTTER"
+        },
+        {
+          "input": "p|Lark",
+          "expected": "LARK"
+        }
+      ]
+    },
+    "total": {
+      "rule": "Sum the distinct numbers only. Count duplicates once.",
+      "train": [
+        {
+          "input": [
+            4,
+            6,
+            4
+          ],
+          "expected": 10
+        },
+        {
+          "input": [
+            8,
+            2,
+            2
+          ],
+          "expected": 10
+        },
+        {
+          "input": [
+            7,
+            5,
+            6,
+            7
+          ],
+          "expected": 18
+        },
+        {
+          "input": [
+            1,
+            1,
+            1
+          ],
+          "expected": 1
+        }
+      ],
+      "sealed": [
+        {
+          "input": [
+            2,
+            2,
+            9
+          ],
+          "expected": 11
+        },
+        {
+          "input": [
+            8,
+            8,
+            3,
+            4
+          ],
+          "expected": 15
+        },
+        {
+          "input": [
+            1,
+            2,
+            3
+          ],
+          "expected": 6
+        }
+      ],
+      "test": [
+        {
+          "input": [
+            3,
+            4,
+            3,
+            4,
+            5
+          ],
+          "expected": 12
+        },
+        {
+          "input": [
+            7,
+            7,
+            7,
+            8
+          ],
+          "expected": 15
+        },
+        {
+          "input": [
+            0,
+            -1,
+            5,
+            -1
+          ],
+          "expected": 4
+        },
+        {
+          "input": [
+            12,
+            12,
+            9,
+            4
+          ],
+          "expected": 25
+        }
+      ]
+    },
+    "readings": {
+      "rule": "Sum all v fields in the samples array.",
+      "train": [
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 2
+              },
+              {
+                "v": 3
+              }
+            ]
+          },
+          "expected": 5
+        },
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 1
+              },
+              {
+                "v": 6
+              }
+            ]
+          },
+          "expected": 7
+        },
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 4
+              },
+              {
+                "v": 7
+              }
+            ]
+          },
+          "expected": 11
+        },
+        {
+          "input": {
+            "samples": [
+              {
+                "v": -2
+              },
+              {
+                "v": 9
+              },
+              {
+                "v": 6
+              }
+            ]
+          },
+          "expected": 13
+        }
+      ],
+      "sealed": [
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 1
+              },
+              {
+                "v": 3
+              }
+            ]
+          },
+          "expected": 4
+        },
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 10
+              }
+            ]
+          },
+          "expected": 10
+        },
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 6
+              },
+              {
+                "v": 8
+              }
+            ]
+          },
+          "expected": 14
+        }
+      ],
+      "test": [
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 9
+              },
+              {
+                "v": 6
+              },
+              {
+                "v": 1
+              }
+            ]
+          },
+          "expected": 16
+        },
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 0
+              },
+              {
+                "v": 13
+              }
+            ]
+          },
+          "expected": 13
+        },
+        {
+          "input": {
+            "samples": [
+              {
+                "v": -4
+              },
+              {
+                "v": 9
+              }
+            ]
+          },
+          "expected": 5
+        },
+        {
+          "input": {
+            "samples": [
+              {
+                "v": 8
+              },
+              {
+                "v": 8
+              },
+              {
+                "v": 3
+              }
+            ]
+          },
+          "expected": 19
+        }
+      ]
+    }
+  }
+}

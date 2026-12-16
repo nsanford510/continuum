@@ -1,0 +1,10 @@
+{"id":1,"op":"observe","observation":{"kind":"fact","key":"Mallow","text":"Mallow has beacon orange.","value":"orange","requiresAny":["beacon"],"source":"fixture.sensor"}}
+{"id":2,"op":"resolve","key":"Mallow"}
+{"id":3,"op":"recall","query":"What is the elevation of Mallow?","options":{"automatic":true}}
+{"id":4,"op":"practice","exercise":{"contract":"label","description":"Final field in uppercase","source":"fixture.oracle"},"input":"north|blue","expected":"BLUE"}
+{"id":5,"op":"practice","exercise":{"contract":"label","description":"Final field in uppercase","source":"fixture.oracle"},"input":"south|green","expected":"GREEN"}
+{"id":6,"op":"practice","exercise":{"contract":"label","description":"Final field in uppercase","source":"fixture.oracle"},"input":"south|low|fern","expected":"FERN"}
+{"id":7,"op":"practice","exercise":{"contract":"label","description":"Final field in uppercase","source":"fixture.oracle"},"input":"north|amber","expected":"AMBER"}
+{"id":8,"op":"practice","exercise":{"contract":"label","description":"Final field in uppercase","source":"fixture.oracle"},"input":"east|violet","expected":"VIOLET"}
+{"id":9,"op":"apply","contract":"label","input":"delta|marsh|cedar"}
+{"id":10,"op":"catalog"}

@@ -1,0 +1,637 @@
+import { canonical, compact, ensure, ident, sha, size, str, uid, Store } from './store.ts'
+import type { Scope, Value } from './store.ts'
+import type { Action, Context, Model, Signal } from './model.ts'
+import { Mind } from './memory.ts'
+import { School } from './learn.ts'
+import { execute } from './intent.ts'
+import { routes } from './route.ts'
+
+export type Tool = {
+  version: string
+  description: string
+  mode: 'pure' | 'effect'
+  run: (input: Value, ctx: { idempotencyKey: string; signal: AbortSignal }) => Promise<Value>
+}
+export type Role = { mission: string; tools?: string[]; team?: string[]; model?: string }
+export type Limits = {
+  calls: number
+  frames: number
+  depth: number
+  parallel: number
+  contextBytes: number
+  deadlineMs: number
+  timeoutMs: number
+}
+export type Host = {
+  world: string
+  roles: Record<string, Role>
+  models: Record<string, Model>
+  tools?: Record<string, Tool>
+  limits?: Partial<Limits>
+}
+type Effect = {
+  id: string
+  name: string
+  version: string
+  input: Value
+  digest: string
+  expires: number
+  approval?: string
+}
+type Frame = {
+  id: string
+  agent: string
+  parent: string | null
+  goal: string
+  input: Value
+  depth: number
+  status:
+    | 'ready'
+    | 'thinking'
+    | 'join'
+    | 'approval'
+    | 'approved'
+    | 'executing'
+    | 'uncertain'
+    | 'done'
+    | 'abstained'
+  trace: Signal[]
+  action?: Action
+  effect?: Effect
+  children?: string[]
+  result?: Value
+  model?: string
+  steps: number
+}
+export type Job = {
+  id: string
+  owner: string
+  world: string
+  rev: number
+  frames: Frame[]
+  budget: Limits
+  spent: number
+  created: number
+  expires: number
+  lease?: { token: string; until: number }
+  stopped?: string
+  status: string
+}
+type Batch = { frame: Frame; ctx: Context; model: Model }
+const caps: Limits = {
+  calls: 24,
+  frames: 12,
+  depth: 3,
+  parallel: 3,
+  contextBytes: 16000,
+  deadlineMs: 600000,
+  timeoutMs: 45000,
+}
+const maximum: Limits = {
+  calls: 128,
+  frames: 64,
+  depth: 6,
+  parallel: 8,
+  contextBytes: 96000,
+  deadlineMs: 7 * 86400000,
+  timeoutMs: 180000,
+}
+function limits(input: Partial<Limits> = {}) {
+  const b = { ...caps, ...input }
+  for (const key of Object.keys(b) as (keyof Limits)[])
+    ensure(Number.isSafeInteger(b[key]) && b[key] > 0 && b[key] <= maximum[key], 'invalid budget ' + key)
+  ensure(b.contextBytes >= 2048, 'context budget too small')
+  return b
+}
+const lookup = <T>(map: Record<string, T>, key: string): T => {
+  ensure(Object.hasOwn(map, key), 'unknown capability')
+  return map[key]
+}
+const finished = (f: Frame) => f.status === 'done' || f.status === 'abstained'
+function status(j: Job) {
+  if (j.frames.some((f) => f.status === 'uncertain')) return 'uncertain'
+  if (j.frames.some((f) => f.status === 'executing')) return 'executing'
+  if (j.stopped) return 'stopped'
+  if (finished(j.frames[0])) return j.frames[0].status
+  if (j.lease) return 'thinking'
+  if (j.frames.some((f) => f.status === 'ready' || f.status === 'approved')) return 'ready'
+  return 'approval'
+}
+const clone = <T>(obj: T): T => JSON.parse(canonical(obj))
+const brief = (e: unknown) =>
+  e instanceof Error &&
+  /^(expected |invalid |unknown |missing |verified |unavailable |budget |forbidden |cannot |Intent |array |index |instruction |string |value exceeds)/.test(
+    e.message,
+  )
+    ? e.message.slice(0, 150)
+    : 'operation rejected'
+async function timed<T>(timeout: number, fn: (signal: AbortSignal) => Promise<T>) {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cutoff = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(Error('deadline'))
+    }, timeout)
+  })
+  try {
+    return await Promise.race([fn(controller.signal), cutoff])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Each actor sees its own memories. Delegation explicitly copies only the brief and JSON input. */
+export class Engine {
+  db: Store
+  host: Host
+  constructor(db: Store, host: Host) {
+    this.db = db
+    this.host = host
+    ident(host.world)
+    limits(host.limits)
+    for (const [name, r] of Object.entries(host.roles)) {
+      ident(name)
+      str(r.mission, 1200)
+      for (const t of r.tools || []) {
+        const d = lookup(host.tools ?? {}, ident(t))
+        str(d.description, 512)
+        str(d.version, 100)
+        ensure(['pure', 'effect'].includes(d.mode), 'invalid tool type')
+      }
+      for (const a of r.team || []) lookup(host.roles, ident(a))
+    }
+  }
+  scope(agent: string): Scope {
+    lookup(this.host.roles, ident(agent))
+    return { world: this.host.world, agent }
+  }
+  mind(agent: string) {
+    return new Mind(this.db, this.scope(agent))
+  }
+  school(agent: string) {
+    return new School(this.db, this.scope(agent))
+  }
+  private role(agent: string) {
+    return lookup(this.host.roles, agent)
+  }
+  private tool(agent: string, name: string) {
+    ensure(this.role(agent).tools?.includes(ident(name)), 'forbidden capability')
+    return lookup(this.host.tools ?? {}, name)
+  }
+  private save(j: Job, kind: string, detail: unknown) {
+    j.status = status(j)
+    const next = { ...j, rev: j.rev + 1 }
+    this.db.transaction(() => {
+      const serialized = compact(next, 8_000_000)
+      if (!j.rev) this.db.run('INSERT INTO runs VALUES(?,?,?,?)', j.id, j.world, next.rev, serialized)
+      else
+        ensure(
+          this.db.run(
+            'UPDATE runs SET rev=?,state=? WHERE id=? AND owner=? AND rev=?',
+            next.rev,
+            serialized,
+            j.id,
+            j.world,
+            j.rev,
+          ).changes === 1,
+          'concurrent driver',
+        )
+      this.db.run(
+        'INSERT INTO journal VALUES(?,?,?)',
+        j.id,
+        next.rev,
+        canonical({ at: this.db.clock(), kind, detail, rev: next.rev, status: next.status }),
+      )
+    })
+    j.rev = next.rev
+    return j
+  }
+  start(agent: string, goal: string, input: Value = null, overrides: Partial<Limits> = {}) {
+    this.scope(agent)
+    str(goal, 4000)
+    compact(input, 12000)
+    const max = limits(this.host.limits),
+      budget = limits({ ...max, ...overrides })
+    for (const k of Object.keys(budget) as (keyof Limits)[]) ensure(budget[k] <= max[k], 'budget escalation')
+    const created = this.db.clock()
+    const j: Job = {
+      id: uid(),
+      owner: agent,
+      world: this.host.world,
+      budget,
+      spent: 0,
+      created,
+      expires: created + budget.deadlineMs,
+      rev: 0,
+      status: 'ready',
+      frames: [
+        {
+          id: uid(),
+          agent,
+          parent: null,
+          goal,
+          input: clone(input),
+          status: 'ready',
+          trace: [],
+          depth: 0,
+          steps: 0,
+        },
+      ],
+    }
+    return this.save(j, 'started', { agent, goal })
+  }
+  read(id: string): Job {
+    const r = this.db.rows('SELECT state FROM runs WHERE id=? AND owner=?', id, this.host.world)[0]
+    ensure(r, 'unknown run')
+    return JSON.parse(r.state)
+  }
+  journal(id: string) {
+    this.read(id)
+    return this.db
+      .rows('SELECT body FROM journal WHERE run=? ORDER BY seq', id)
+      .map((r) => JSON.parse(r.body))
+  }
+  pending(id: string) {
+    return this.read(id)
+      .frames.filter((f) => f.status === 'approval' || f.status === 'uncertain' || f.status === 'executing')
+      .map((f) => ({ status: f.status, agent: f.agent, frame: f.id, ...f.effect }))
+  }
+  private context(j: Job, f: Frame): Context {
+    const role = this.role(f.agent),
+      max = j.budget.contextBytes
+    const ctx: Context = {
+      agent: f.agent,
+      mission: role.mission,
+      goal: f.goal,
+      input: f.input,
+      memories: { hits: [], conflicts: [], bytes: 0 },
+      observations: [],
+      omitted: f.trace.length,
+      tools: (role.tools || []).map((name) => {
+        const t = this.tool(f.agent, name)
+        return { name, description: t.description, approval: t.mode === 'effect' }
+      }),
+      team: (role.team || []).map((agent) => ({ agent, mission: this.role(agent).mission })),
+      skills: [],
+      remaining: j.budget.calls - j.spent,
+    }
+    const free = () => max - size(canonical(ctx))
+    ensure(free() > 128, 'budget insufficient for original task')
+    const available = free()
+    // Keep the task intact, then reserve room for the newest tool result and evidence.
+    for (const x of f.trace.toReversed()) {
+      ctx.observations.unshift(x)
+      if (free() < available * 0.32) {
+        ctx.observations.shift()
+        if (!ctx.observations.length) {
+          const preview = canonical(x.result).slice(0, Math.floor(free() / 5))
+          const clipped = { op: x.op, result: { preview, partial: true } }
+          ctx.observations.push(clipped)
+          if (free() < 128) ctx.observations.pop()
+        }
+        break
+      }
+      ctx.omitted--
+    }
+    const school = this.school(f.agent),
+      catalog = school.catalog().slice(0, 64)
+    const compatible = routes(
+      school,
+      f.input,
+      catalog.map((c) => c.contract),
+      f.goal,
+    ).candidates.map((c) => c.contract)
+    for (const { contract, description, id } of catalog.sort(
+      (a, b) => Number(compatible.includes(b.contract)) - Number(compatible.includes(a.contract)),
+    )) {
+      ctx.skills.push({ contract, description, version: id, compatible: compatible.includes(contract) })
+      if (free() < available * 0.2) {
+        ctx.skills.pop()
+        break
+      }
+    }
+    if (free() > 160) {
+      const query = f.goal + (f.input === null ? '' : ' ' + canonical(f.input).slice(0, 1200))
+      ctx.memories = this.mind(f.agent).recall(query, {
+        maxBytes: Math.min(8192, free() - 80),
+        automatic: true,
+      })
+    }
+    ensure(free() >= 0, 'budget overflow')
+    return ctx
+  }
+  private settle(j: Job) {
+    for (const p of j.frames.toReversed()) {
+      if (p.status !== 'join' || !p.children) continue
+      const children = p.children.map((id) => j.frames.find((f) => f.id === id)!)
+      if (!children.every(finished)) continue
+      const reports = children.map((f) => ({ agent: f.agent, status: f.status, value: f.result ?? null }))
+      p.trace.push({ op: 'delegate', result: reports })
+      p.status = 'ready'
+      delete p.children
+    }
+  }
+  private reduce(j: Job, f: Frame, a: Action) {
+    const agent = f.agent,
+      school = this.school(agent)
+    const observe = (result: unknown) => {
+      f.trace.push({ op: a.op, result: JSON.parse(compact(result, 65536)) })
+      f.status = 'ready'
+    }
+    switch (a.op) {
+      case 'cite': {
+        const row = this.context(j, f).memories.hits.find((m) => m.id === a.memory && m.kind === 'fact')
+        ensure(row, 'unknown fact')
+        const current = this.mind(agent).resolve(row.key)
+        ensure(current.state === 'known' && current.evidence.includes(row.id), 'unavailable fact version')
+        f.trace.push({ op: 'cite', result: { memory: row.id, source: current.source } })
+        f.result = current.value
+        f.status = 'done'
+        break
+      }
+      case 'perform': {
+        str(a.version, 100)
+        ensure(routes(school, f.input, [a.contract]).state === 'unique', 'invalid input shape')
+        const receipt = school.apply(a.contract, f.input, a.version)
+        f.trace.push({ op: 'perform', result: { receipt: receipt.id, skill: receipt.skill } })
+        f.result = receipt.output
+        f.status = 'done'
+        break
+      }
+      case 'answer':
+      case 'abstain': {
+        const output = a.op === 'answer' ? a.value : str(a.reason, 1000)
+        compact(output, 14000)
+        f.status = a.op === 'answer' ? 'done' : 'abstained'
+        f.result = output
+        // Episode summaries are explicitly provisional, never authoritative facts.
+        this.mind(agent).note(
+          'Task ' + f.goal.slice(0, 400) + ' — ' + a.op + ' ' + canonical(output).slice(0, 650),
+          'run.' + j.id,
+        )
+        break
+      }
+      case 'recall':
+        observe(
+          this.mind(agent).recall(a.query, {
+            maxBytes: Math.min(8192, j.budget.contextBytes / 2),
+            notes: true,
+          }),
+        )
+        break
+      case 'resolve':
+        observe(this.mind(agent).resolve(a.key))
+        break
+      case 'note':
+        observe({ id: this.mind(agent).note(str(a.text, 1200), 'run.' + j.id).id, provisional: true })
+        break
+      case 'apply': {
+        const r = school.apply(a.contract, a.input)
+        observe({ receipt: r.id, skill: r.skill, output: r.output })
+        break
+      }
+      case 'compute':
+        observe(execute(a.program, a.input))
+        break
+      case 'propose':
+        observe({ proposal: school.propose(a.contract, a.program, 'run.' + j.id).id, promoted: false })
+        break
+      case 'delegate': {
+        ensure(
+          Array.isArray(a.tasks) &&
+            a.tasks.length > 0 &&
+            a.tasks.length <= 8 &&
+            f.depth < j.budget.depth &&
+            a.tasks.length + j.frames.length <= j.budget.frames,
+          'budget for delegates exhausted',
+        )
+        const branches = a.tasks.map(({ agent, goal, input }): Frame => {
+          ensure(this.role(f.agent).team?.includes(ident(agent)), 'forbidden delegation')
+          str(goal, 4000)
+          compact(input, 12000)
+          return {
+            agent,
+            goal,
+            input,
+            depth: f.depth + 1,
+            steps: 0,
+            parent: f.id,
+            id: uid(),
+            status: 'ready',
+            trace: [],
+          }
+        })
+        j.frames.push(...branches)
+        f.children = branches.map((b) => b.id)
+        f.status = 'join'
+        break
+      }
+      case 'tool': {
+        const t = this.tool(agent, a.name)
+        compact(a.input, 12000)
+        const intent = { id: uid(), name: a.name, input: a.input, version: t.version, expires: j.expires }
+        f.effect = { ...intent, digest: sha(canonical({ intent, run: j.id, agent })) }
+        f.status = t.mode === 'effect' ? 'approval' : 'approved'
+        break
+      }
+      default:
+        throw Error('invalid action')
+    }
+  }
+  private applyAction(j: Job, f: Frame, raw: unknown) {
+    const before = clone(f),
+      length = j.frames.length
+    this.db.db.exec('SAVEPOINT action')
+    try {
+      const action = JSON.parse(compact(raw, 24000))
+      ensure(action && typeof action.op === 'string', 'invalid action shape')
+      this.reduce(j, f, action)
+      this.db.db.exec('RELEASE action')
+    } catch (e) {
+      this.db.db.exec('ROLLBACK TO action; RELEASE action')
+      j.frames.length = length
+      j.frames[j.frames.indexOf(f)] = {
+        ...before,
+        status: 'ready',
+        trace: [...before.trace, { op: 'rejected', result: brief(e) }],
+      }
+    }
+  }
+  /** The host, never a sampled model action, supplies this digest. */
+  decideEffect(id: string, digest: string, allow: boolean) {
+    return this.db.transaction(() => {
+      const j = this.read(id)
+      const frame = j.frames.find((f) => f.status === 'approval' && f.effect?.digest === digest)
+      ensure(frame?.effect && !j.stopped && j.expires > this.db.clock(), 'unknown, expired or spent approval')
+      if (allow) {
+        const t = this.tool(frame.agent, frame.effect.name)
+        ensure(t.version === frame.effect.version && t.mode === 'effect', 'tool changed since request')
+        frame.effect.approval = digest
+        frame.status = 'approved'
+      } else {
+        frame.trace.push({ op: 'tool', result: { denied: true, name: frame.effect.name } })
+        delete frame.effect
+        frame.status = 'ready'
+      }
+      return this.save(j, allow ? 'approved' : 'denied', { frame: frame.id, digest })
+    })
+  }
+  private async dispatch(j: Job, f: Frame) {
+    const e = f.effect!
+    let tool: Tool
+    try {
+      tool = this.tool(f.agent, e.name)
+      ensure(
+        tool.version === e.version &&
+          ((tool.mode === 'pure' && !e.approval) || (tool.mode === 'effect' && e.approval === e.digest)),
+        'capability changed',
+      )
+    } catch {
+      f.status = 'ready'
+      f.trace.push({ op: 'tool', result: { denied: true } })
+      delete f.effect
+      return this.save(j, 'revoked', { frame: f.id })
+    }
+    f.status = 'executing'
+    const timeout = Math.max(1, Math.min(j.budget.timeoutMs, j.expires - this.db.clock()))
+    j.lease = { token: uid(), until: this.db.clock() + timeout + 5000 }
+    this.save(j, 'dispatched', { id: e.id, agent: f.agent, name: e.name, digest: e.digest })
+    let result: Value
+    try {
+      result = await timed(timeout, (signal) => tool.run(clone(e.input), { signal, idempotencyKey: e.id }))
+      compact(result, 24000)
+    } catch {
+      delete j.lease
+      if (tool.mode === 'effect') {
+        f.status = 'uncertain'
+        return this.save(j, 'uncertain', { id: e.id })
+      }
+      result = { error: 'pure tool failed' }
+    }
+    return this.receipt(j, f, result, 'returned')
+  }
+  private receipt(j: Job, f: Frame, result: Value, kind: string) {
+    const e = f.effect!
+    compact(result, 24000)
+    f.trace.push({ op: 'tool', result: { name: e.name, id: e.id, output: result } })
+    f.status = 'ready'
+    delete f.effect
+    delete j.lease
+    return this.save(j, kind, { id: e.id, result })
+  }
+  reconcile(id: string, effectId: string, confirmedResult: Value) {
+    const j = this.read(id),
+      frame = j.frames.find((f) => f.status === 'uncertain' && f.effect?.id === effectId)
+    ensure(frame, 'unknown ambiguous action')
+    return this.receipt(j, frame, confirmedResult, 'reconciled')
+  }
+  cancel(id: string) {
+    const j = this.read(id)
+    ensure(
+      !['done', 'stopped', 'uncertain', 'executing', 'abstained'].includes(j.status),
+      'cannot cancel this run',
+    )
+    delete j.lease
+    j.stopped = 'cancelled'
+    return this.save(j, 'cancelled', {})
+  }
+  async step(id: string): Promise<Job> {
+    let j = this.read(id)
+    const at = this.db.clock()
+    if (j.lease) {
+      if (j.lease.until > at) return j
+      for (const f of j.frames) {
+        if (f.status === 'thinking') f.status = 'ready'
+        if (f.status === 'executing') f.status = 'uncertain'
+      }
+      delete j.lease
+      return this.save(j, 'leaseExpired', {})
+    }
+    if (['done', 'abstained', 'stopped', 'uncertain'].includes(j.status)) return j
+    if (at >= j.expires) {
+      j.stopped = 'deadline'
+      return this.save(j, 'expired', {})
+    }
+    const approved = j.frames.find((f) => f.status === 'approved')
+    if (approved) return this.dispatch(j, approved)
+    const slots = Math.min(j.budget.parallel, j.budget.calls - j.spent)
+    if (!slots) {
+      j.stopped = 'model call budget'
+      return this.save(j, 'exhausted', {})
+    }
+    const ready = j.frames
+      .filter((f) => f.status === 'ready')
+      .sort((a, b) => a.steps - b.steps)
+      .slice(0, slots)
+    if (!ready.length) return j
+    const batch: Batch[] = ready.map((frame) => {
+      const role = this.role(frame.agent)
+      const model = lookup(this.host.models, role.model ?? 'default')
+      return { frame, ctx: this.context(j, frame), model }
+    })
+    for (const { frame, model } of batch) {
+      frame.status = 'thinking'
+      frame.model = str(model.id, 200)
+      frame.steps++
+    }
+    const timeout = Math.max(1, Math.min(j.budget.timeoutMs, j.expires - at)),
+      token = uid()
+    j.spent += batch.length
+    j.lease = { token, until: at + timeout + 5000 }
+    this.save(
+      j,
+      'reserved',
+      batch.map(({ frame, model, ctx }) => ({
+        frame: frame.id,
+        model: model.id,
+        agent: frame.agent,
+        contextHash: sha(canonical(ctx)),
+        used: ctx.memories.hits.map((x) => x.id),
+        bytes: size(canonical(ctx)),
+      })),
+    )
+    const replies = await Promise.all(
+      batch.map(async ({ model, ctx }) => {
+        try {
+          const result = await timed(timeout, (s) => model.decide(clone(ctx), s))
+          return JSON.parse(compact(result, 24000))
+        } catch {
+          return { op: 'providerFailure' }
+        }
+      }),
+    )
+    return this.db.transaction(() => {
+      j = this.read(id)
+      if (j.lease?.token !== token) return j
+      delete j.lease
+      if (j.expires <= this.db.clock()) {
+        j.stopped = 'deadline'
+        return this.save(j, 'expired', {})
+      }
+      const steps = []
+      for (const [i, { frame, model }] of batch.entries()) {
+        const current = j.frames.find((f) => f.id === frame.id)!
+        if (replies[i]?.op === 'providerFailure') {
+          current.status = 'ready'
+          current.trace.push({ op: 'error', result: 'model unavailable or invalid JSON' })
+          if (current.trace.slice(-2).filter((x) => x.op === 'error').length === 2) {
+            current.status = 'abstained'
+            current.result = 'two consecutive provider failures'
+          }
+        } else this.applyAction(j, current, replies[i])
+        steps.push({ frame: current.id, agent: current.agent, model: model.id, action: replies[i] })
+      }
+      this.settle(j)
+      return this.save(j, 'checkpoint', steps)
+    })
+  }
+  /** Advance until terminal, awaiting input, or leased to another driver. Safe across restarts. */
+  async drive(id: string) {
+    let job: Job
+    do {
+      job = await this.step(id)
+    } while (job.status === 'ready')
+    return job
+  }
+}

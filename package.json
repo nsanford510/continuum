@@ -1,0 +1,21 @@
+{
+  "name": "continuum-engine",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "demo": "node lab/demo.ts",
+    "check": "tsc --noEmit",
+    "trial": "node lab/transfer.ts",
+    "start": "node src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

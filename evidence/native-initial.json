@@ -1,0 +1,159 @@
+[
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Use apply with contract badge and the given input. Reply with its uppercase output.",
+    "input": "leaf|sand|blue",
+    "expected": "BLUE",
+    "actual": "two consecutive provider failures",
+    "status": "abstained",
+    "calls": 2,
+    "actions": [
+      {
+        "op": "providerFailure"
+      },
+      {
+        "op": "providerFailure"
+      }
+    ],
+    "correct": false
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Use apply with contract total on the exact input. Return the numeric output.",
+    "input": [
+      4,
+      9,
+      4
+    ],
+    "expected": 13,
+    "actual": "two consecutive provider failures",
+    "status": "abstained",
+    "calls": 3,
+    "actions": [
+      {
+        "value": 20
+      },
+      {
+        "op": "providerFailure"
+      },
+      {
+        "op": "providerFailure"
+      }
+    ],
+    "correct": false
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Return the marker for station Birch as one uppercase word.",
+    "input": null,
+    "expected": "CLOUD",
+    "actual": "two consecutive provider failures",
+    "status": "abstained",
+    "calls": 2,
+    "actions": [
+      {
+        "op": "providerFailure"
+      },
+      {
+        "op": "providerFailure"
+      }
+    ],
+    "correct": false
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Use apply with contract badge and the given input. Reply with its uppercase output.",
+    "input": "leaf|sand|blue",
+    "expected": "BLUE",
+    "actual": "two consecutive provider failures",
+    "status": "abstained",
+    "calls": 3,
+    "actions": [
+      {
+        "contract": "name",
+        "op": "propose",
+        "program": [
+          [
+            "upper"
+          ]
+        ]
+      },
+      {
+        "op": "providerFailure"
+      },
+      {
+        "op": "providerFailure"
+      }
+    ],
+    "correct": false
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Use apply with contract total on the exact input. Return the numeric output.",
+    "input": [
+      4,
+      9,
+      4
+    ],
+    "expected": 13,
+    "actual": null,
+    "status": "stopped",
+    "calls": 4,
+    "actions": [
+      {
+        "contract": "total",
+        "op": "propose",
+        "program": [
+          [
+            "upper"
+          ]
+        ]
+      },
+      {
+        "mission": "Complete the exact task. Use verified skills whenever possible.",
+        "op": "propose",
+        "result": {
+          "promoted": true,
+          "proposal": "494"
+        }
+      },
+      {
+        "mission": "Complete the exact task. Use verified skills whenever possible.",
+        "op": "propose",
+        "result": {
+          "promoted": true,
+          "proposal": "494"
+        }
+      },
+      {
+        "input": [
+          4,
+          9,
+          4
+        ],
+        "op": "propose",
+        "result": {
+          "promoted": true,
+          "proposal": "497f2381-5623-423d-947d-937346777777"
+        }
+      }
+    ],
+    "correct": false
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Return the marker for station Birch as one uppercase word.",
+    "input": null,
+    "expected": "CLOUD",
+    "actual": null,
+    "status": "done",
+    "calls": 1,
+    "actions": [
+      {
+        "op": "answer",
+        "value": null
+      }
+    ],
+    "correct": false
+  }
+]

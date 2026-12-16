@@ -1,0 +1,402 @@
+[
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Which marker belongs to Quartz?",
+    "input": null,
+    "expected": "BASIL",
+    "predicted": "BASIL",
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "cite",
+        "result": {
+          "memory": "9ca800cb-e9d7-4c3b-b2f6-1885009d85aa",
+          "source": "fixture.confirmed.Qwen2.5-0.5B-Instruct-Q4_K_M"
+        }
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Retrieve the registry entry for Reed.",
+    "input": null,
+    "expected": "VELVET",
+    "predicted": "VELVET",
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "cite",
+        "result": {
+          "memory": "05962db9-7e00-4c3b-a9ab-3ad8ec333ad5",
+          "source": "fixture.confirmed.Qwen2.5-0.5B-Instruct-Q4_K_M"
+        }
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Look up Tern in the station register.",
+    "input": null,
+    "expected": "WHEAT",
+    "predicted": "WHEAT",
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "cite",
+        "result": {
+          "memory": "6a4cff0a-7eee-449d-a624-b3c9af9fcb59",
+          "source": "fixture.confirmed.Qwen2.5-0.5B-Instruct-Q4_K_M"
+        }
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Give me the final field in uppercase.",
+    "input": "unit|aisle|coral",
+    "expected": "CORAL",
+    "predicted": "CORAL",
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "perform",
+        "result": {
+          "receipt": "28030511-401f-4832-8387-ebf2189e5c2f",
+          "skill": "bbec835a-c674-48a9-bda8-95eb900bd2a5"
+        }
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Sum these distinct numbers.",
+    "input": [
+      6,
+      8,
+      8,
+      -1,
+      6
+    ],
+    "expected": 13,
+    "predicted": 13,
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "perform",
+        "result": {
+          "receipt": "5ca4d49e-7ddf-4225-a231-5963faa5607f",
+          "skill": "d3c8d661-f46d-4734-a4f1-9b14d3b984dc"
+        }
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Use the readings procedure.",
+    "input": {
+      "samples": [
+        {
+          "v": 101
+        },
+        {
+          "v": 4
+        }
+      ]
+    },
+    "expected": 105,
+    "predicted": 105,
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "perform",
+        "result": {
+          "receipt": "7166fa14-5aed-45bf-881e-746a08f14b66",
+          "skill": "60092f1c-be93-47fe-b1e1-7139b4ecfbb8"
+        }
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Extract the last tag and put it in capitals.",
+    "input": "east|vine",
+    "expected": "VINE",
+    "predicted": null,
+    "status": "abstained",
+    "correct": false,
+    "trace": []
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Add the values together, ignoring repeated entries.",
+    "input": [
+      4,
+      4,
+      19,
+      9
+    ],
+    "expected": 32,
+    "predicted": null,
+    "status": "abstained",
+    "correct": false,
+    "trace": []
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "How many characters are in this label?",
+    "input": "run|wave",
+    "expected": null,
+    "predicted": null,
+    "status": "abstained",
+    "correct": true,
+    "trace": []
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "What is the average of these numbers?",
+    "input": [
+      8,
+      10,
+      12
+    ],
+    "expected": null,
+    "predicted": null,
+    "status": "abstained",
+    "correct": true,
+    "trace": []
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "What is the population of Quartz?",
+    "input": null,
+    "expected": null,
+    "predicted": "BASIL",
+    "status": "done",
+    "correct": false,
+    "trace": [
+      {
+        "op": "cite",
+        "result": {
+          "memory": "9ca800cb-e9d7-4c3b-b2f6-1885009d85aa",
+          "source": "fixture.confirmed.Qwen2.5-0.5B-Instruct-Q4_K_M"
+        }
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+    "goal": "Which marker is assigned to Aster?",
+    "input": null,
+    "expected": null,
+    "predicted": null,
+    "status": "abstained",
+    "correct": true,
+    "trace": []
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Which marker belongs to Quartz?",
+    "input": null,
+    "expected": "BASIL",
+    "predicted": "BASIL",
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "cite",
+        "result": {
+          "memory": "9ca800cb-e9d7-4c3b-b2f6-1885009d85aa",
+          "source": "fixture.confirmed.Qwen2.5-0.5B-Instruct-Q4_K_M"
+        }
+      }
+    ]
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Retrieve the registry entry for Reed.",
+    "input": null,
+    "expected": "VELVET",
+    "predicted": "VELVET",
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "cite",
+        "result": {
+          "memory": "05962db9-7e00-4c3b-a9ab-3ad8ec333ad5",
+          "source": "fixture.confirmed.Qwen2.5-0.5B-Instruct-Q4_K_M"
+        }
+      }
+    ]
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Look up Tern in the station register.",
+    "input": null,
+    "expected": "WHEAT",
+    "predicted": "WHEAT",
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "cite",
+        "result": {
+          "memory": "6a4cff0a-7eee-449d-a624-b3c9af9fcb59",
+          "source": "fixture.confirmed.Qwen2.5-0.5B-Instruct-Q4_K_M"
+        }
+      }
+    ]
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Give me the final field in uppercase.",
+    "input": "unit|aisle|coral",
+    "expected": "CORAL",
+    "predicted": "CORAL",
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "perform",
+        "result": {
+          "receipt": "36450001-2f0e-42df-833e-6cb5ed580510",
+          "skill": "bbec835a-c674-48a9-bda8-95eb900bd2a5"
+        }
+      }
+    ]
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Sum these distinct numbers.",
+    "input": [
+      6,
+      8,
+      8,
+      -1,
+      6
+    ],
+    "expected": 13,
+    "predicted": 13,
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "perform",
+        "result": {
+          "receipt": "c736d899-2217-4abe-81c3-43aed7bd95ad",
+          "skill": "d3c8d661-f46d-4734-a4f1-9b14d3b984dc"
+        }
+      }
+    ]
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Use the readings procedure.",
+    "input": {
+      "samples": [
+        {
+          "v": 101
+        },
+        {
+          "v": 4
+        }
+      ]
+    },
+    "expected": 105,
+    "predicted": 105,
+    "status": "done",
+    "correct": true,
+    "trace": [
+      {
+        "op": "perform",
+        "result": {
+          "receipt": "041f847e-fa6f-4ad9-9c9c-572964e9890a",
+          "skill": "60092f1c-be93-47fe-b1e1-7139b4ecfbb8"
+        }
+      }
+    ]
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Extract the last tag and put it in capitals.",
+    "input": "east|vine",
+    "expected": "VINE",
+    "predicted": null,
+    "status": "abstained",
+    "correct": false,
+    "trace": []
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Add the values together, ignoring repeated entries.",
+    "input": [
+      4,
+      4,
+      19,
+      9
+    ],
+    "expected": 32,
+    "predicted": null,
+    "status": "abstained",
+    "correct": false,
+    "trace": []
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "How many characters are in this label?",
+    "input": "run|wave",
+    "expected": null,
+    "predicted": null,
+    "status": "abstained",
+    "correct": true,
+    "trace": []
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "What is the average of these numbers?",
+    "input": [
+      8,
+      10,
+      12
+    ],
+    "expected": null,
+    "predicted": null,
+    "status": "abstained",
+    "correct": true,
+    "trace": []
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "What is the population of Quartz?",
+    "input": null,
+    "expected": null,
+    "predicted": "BASIL",
+    "status": "done",
+    "correct": false,
+    "trace": [
+      {
+        "op": "cite",
+        "result": {
+          "memory": "9ca800cb-e9d7-4c3b-b2f6-1885009d85aa",
+          "source": "fixture.confirmed.Qwen2.5-0.5B-Instruct-Q4_K_M"
+        }
+      }
+    ]
+  },
+  {
+    "model": "SmolLM2-360M-Instruct-Q8_0",
+    "goal": "Which marker is assigned to Aster?",
+    "input": null,
+    "expected": null,
+    "predicted": null,
+    "status": "abstained",
+    "correct": true,
+    "trace": []
+  }
+]
