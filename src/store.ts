@@ -137,6 +137,7 @@ export class Store {
           expires INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1,
           PRIMARY KEY(world,agent,id));
         CREATE INDEX IF NOT EXISTS novelty ON candidate(world,agent,fingerprint,expires);
+        CREATE INDEX IF NOT EXISTS candidate_target ON candidate(world,agent,target,expires);
         CREATE TABLE IF NOT EXISTS review_job(
           world TEXT NOT NULL, agent TEXT NOT NULL, event TEXT NOT NULL, candidate TEXT NOT NULL,
           checker TEXT NOT NULL, target TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',

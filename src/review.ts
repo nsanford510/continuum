@@ -98,6 +98,15 @@ export function claimReview(
     recoverReviewLeases(db, scope, maxAttempts)
     const now = db.clock()
     const activePolicy = policyName(policy)
+    // Remove obsolete obligations even when they never become claimable again.
+    db.run(`UPDATE review_job AS j SET state='expired',lease='',leaseUntil=0,nextDue=0,lastFailure='expired'
+      WHERE world=? AND agent=? AND state IN ('pending','leased') AND EXISTS (
+        SELECT 1 FROM candidate c WHERE c.world=j.world AND c.agent=j.agent
+          AND c.id=j.candidate AND c.expires<=?)`, scope.world, scope.agent, now)
+    db.run(`UPDATE review_job AS j SET state='cancelled',lease='',leaseUntil=0,nextDue=0,lastFailure='policy_changed'
+      WHERE world=? AND agent=? AND state='pending' AND EXISTS (
+        SELECT 1 FROM learning_event e WHERE e.world=j.world AND e.agent=j.agent
+          AND e.key=j.event AND e.policy<>?)`, scope.world, scope.agent, activePolicy)
     const candidates = db.rows(
       `SELECT j.event, j.candidate, j.checker, j.target, j.attempts, e.policy, e.refs, c.expires
        FROM review_job j

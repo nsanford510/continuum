@@ -1,4 +1,4 @@
-import { canonical, ensure, sha, uid } from './store.ts'
+import { canonical, ensure, scopeKey, sha, uid } from './store.ts'
 import type { Scope, Store, Value } from './store.ts'
 import type { Action } from './model.ts'
 import type { FeedbackResult } from './feedback.ts'
@@ -150,11 +150,28 @@ function provisional(kind: 'note' | 'propose', content: unknown, target?: string
   }
 }
 
+function selectionItem(action: string, goal: string, input: Value, version: string): Item {
+  return { kind: 'selection', origin: 'runtime', content: [action, goal, input, version],
+    target: version, checker: 'check-selection/1' }
+}
+
+// A wrong choice is evidence against this use of this version. Retain the
+// method for other requests. Never turn one counterexample into a global ban.
+export function declined(db: Store, scope: Scope, policy: string, goal: string, input: Value,
+  version: string, kind: 'fact' | 'skill') {
+  const signatures = (kind === 'fact' ? ['cite'] : ['apply', 'perform'])
+    .map(action => fingerprint(policy, selectionItem(action, goal, input, version)))
+  return !!db.rows(`SELECT 1 FROM candidate c JOIN review_result r
+      ON r.world=c.world AND r.agent=c.agent AND r.candidate=c.id
+    JOIN feedback_event f ON f.world=r.world AND f.agent=r.agent AND f.key=r.feedback
+    WHERE c.world=? AND c.agent=? AND c.fingerprint IN (?,?) AND c.expires>?
+      AND r.checker='check-selection/1' AND r.target=? AND json_extract(f.result,'$.verdict')='conflict'
+      AND NOT EXISTS (SELECT 1 FROM source_withdrawal WHERE owner=? AND source=f.source) LIMIT 1`,
+    scope.world, scope.agent, signatures[0], signatures[1] ?? signatures[0], db.clock(), version, scopeKey(scope)).length
+}
+
 function classifyFrame(r: FrameResult, goal: string, input: Value): Decision {
-  const selection = (version: string): Item => ({
-    kind: 'selection', origin: 'runtime', content: [r.kind, goal, input, version],
-    target: version, checker: 'check-selection/1',
-  })
+  const selection = (version: string) => selectionItem(r.kind, goal, input, version)
   switch (r.kind) {
     case 'answer':
       return { reason: 'unverified_answer', refs: [], items: [

@@ -15,8 +15,8 @@ export * from './applicability.ts'
 export * from './referee.ts'
 export * from './experiment.ts'
 export * from './transfer.ts'
-export * from './benchmark.ts'
 export type { LearningTimeline } from './timeline.ts'
+export * from './benchmark.ts'
 export type {
   LearningEvent,
   LearningPolicy,

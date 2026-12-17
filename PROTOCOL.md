@@ -41,6 +41,11 @@ Start with `{"id":1,"op":"describe"}` for the capability list. Every operation c
 | step, drive | run | Advance one batch or continue until blocked or terminal. Requires a model. |
 | status, journal, cancel | run | Read the snapshot or decision log, or cancel safely. |
 | learning | run | Inspect local decisions, pending checks, expired checks and journal coverage without invoking a model. |
+| timeline | run | Return the [owner's timeline](docs/INTERFACE.md) without raw evidence or delegated frames. The trusted host must authorize the owner. |
+| claims | slots or query | Resolve typed slots or interpret a query. Optional operationId and query vocabulary. |
+| direct | operationId, request | Resolve a key or apply a pinned contract version to an input. Retrying the same operation revalidates the evidence. |
+| feedback | event | Accept a trusted grade, example or selection verdict with a stable source and ID. See the [feedback type](src/feedback.ts). |
+| withdraw | source | Invalidate dependent uses within the agent's scope. Retained records can still contain the original data. |
 | pack | none | Export the private state of one actor. |
 | restore | capsule, trustedDigest | Restore into a fresh scope after checking the chain and trusted digest. |
 
@@ -63,6 +68,7 @@ Examples of independent requests follow. Start with the learning stream for the 
 | events | One row per accepted frame, actual join or tool observation. The key includes the world, agent, run, revision or effect ID, frame and phase. Treat keys as opaque strings. |
 | disposition | Each event has one of `none`, `withheld`, `repeat` or `candidate`. A repeated item references its existing scoped candidate. A new event can have several consequences. |
 | pending, expired | Checks created by this run with their source event key, candidate, checker, target, origin, policy, age, expiry, attempts and zero paid budget. A duplicate does not create a second check. |
+| reviews, feedback | Current check states and later verdicts. A verdict can arrive after the last run revision. |
 | missing, unexpected | Differences between expected journal keys and recorded keys. Both arrays should be empty. |
 
 The optional fifth argument to `Engine.start` and the NDJSON `submission` field tag a new observation or correction. The trusted host assigns a stable source ID. The input is consumed for review on the first committed root frame. Corrections remain unverified. The model cannot supply a host label.
