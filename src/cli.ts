@@ -14,6 +14,7 @@ import {
   routes,
   execute,
   canonical,
+  withdraw,
 } from './index.ts'
 import type { Scope, Role, Model } from './index.ts'
 import { selector } from './selector.ts'
@@ -83,6 +84,10 @@ const ops = {
   status: 'run',
   journal: 'run',
   learning: 'run',
+  timeline: 'run',
+  direct: 'operationId, request',
+  feedback: 'event',
+  withdraw: 'source',
   cancel: 'run',
   pack: '',
   restore: 'capsule, trustedDigest',
@@ -119,9 +124,15 @@ async function request(r: Record<string, any>) {
     case 'consolidate':
       return mind.consolidate(r.keep)
     case 'teach':
-      return school.teach(r.contract, r.split, r.cases, r.source)
+      return school.teach(r.contract, r.split, r.cases, r.source, r.depends)
     case 'propose':
-      return school.propose(r.contract, r.program, r.source)
+      return school.propose(r.contract, r.program, r.source, r.depends)
+    case 'direct':
+      return engine.direct(agent, r.operationId, r.request)
+    case 'feedback':
+      return engine.feedback(agent, r.event)
+    case 'withdraw':
+      return withdraw(db, who, r.source)
     case 'evaluate':
       return school.evaluate(r.contract, r.description, r.proposal)
     case 'apply':
@@ -152,6 +163,8 @@ async function request(r: Record<string, any>) {
       return engine.journal(r.run)
     case 'learning':
       return engine.learning(r.run)
+    case 'timeline':
+      return engine.timeline(agent, r.run)
     case 'cancel':
       return engine.cancel(r.run)
     case 'pack':

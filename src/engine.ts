@@ -5,10 +5,15 @@ import { Mind } from './memory.ts'
 import { School } from './learn.ts'
 import { execute, validate } from './intent.ts'
 import { routes } from './route.ts'
-import { commitLearning, inspectLearning, previousReference } from './learning.ts'
+import { commitLearning, declined, inspectLearning, previousReference } from './learning.ts'
 import type { FrameResult, LearningPolicy, Outcome, Submission, Transition } from './learning.ts'
 import { direct } from './direct.ts'
 import type { DirectRequest } from './direct.ts'
+import { applyFeedback, resumeRepairs } from './feedback.ts'
+import type { Feedback } from './feedback.ts'
+import { reviewDue } from './review.ts'
+import type { Fixtures } from './review.ts'
+import { projectTimeline } from './timeline.ts'
 
 export type Tool = {
   version: string
@@ -33,6 +38,7 @@ export type Host = {
   tools?: Record<string, Tool>
   limits?: Partial<Limits>
   learning?: LearningPolicy
+  fixtures?: Record<string, Fixtures>
 }
 type Effect = {
   id: string
@@ -210,6 +216,7 @@ export class Engine {
       }
       for (const a of r.team || []) lookup(host.roles, ident(a))
     }
+    for (const agent of Object.keys(host.roles)) this.review(agent)
   }
   scope(agent: string): Scope {
     lookup(this.host.roles, ident(agent))
@@ -222,7 +229,19 @@ export class Engine {
     return new School(this.db, this.scope(agent))
   }
   direct(agent: string, operationId: string, request: DirectRequest) {
-    return direct(this.db, this.scope(agent), operationId, request, this.host.learning)
+    const response = direct(this.db, this.scope(agent), operationId, request, this.host.learning)
+    if (this.host.fixtures?.[agent]) this.review(agent)
+    return response
+  }
+  review(agent: string) {
+    reviewDue(this.db, this.scope(agent), this.host.fixtures?.[agent], this.host.learning)
+  }
+  feedback(agent: string, event: Feedback) {
+    const scope = this.scope(agent)
+    ensure(!this.db.db.isTransaction, 'host feedback requires its own transaction')
+    const result = this.db.transaction(() => applyFeedback(this.db, scope, event, this.host.learning))
+    resumeRepairs(this.db, scope, this.host.learning)
+    return result
   }
   private role(agent: string) {
     return lookup(this.host.roles, agent)
@@ -344,6 +363,14 @@ export class Engine {
       .map((r) => JSON.parse(r.body))
   }
   /** Privileged read-only inspection. Never included in a model context or a capsule. */
+  timeline(agent: string, id: string) {
+    this.scope(agent)
+    return this.db.transaction(() => {
+      const j = this.read(id)
+      ensure(j.owner === agent, 'unknown run')
+      return projectTimeline(inspectLearning(this.db, j), agent, j.status)
+    })
+  }
   learning(id: string) {
     return inspectLearning(this.db, this.read(id))
   }
@@ -351,6 +378,10 @@ export class Engine {
     return this.read(id)
       .frames.filter((f) => f.status === 'approval' || f.status === 'uncertain' || f.status === 'executing')
       .map((f) => ({ status: f.status, agent: f.agent, frame: f.id, ...f.effect }))
+  }
+  private eligible(f: Frame, version: string, kind: 'fact' | 'skill') {
+    return !declined(this.db, this.scope(f.agent), this.host.learning?.version ?? defaultPolicy,
+      f.goal, f.input, version, kind)
   }
   private context(j: Job, f: Frame): Context {
     const role = this.role(f.agent),
@@ -390,7 +421,7 @@ export class Engine {
       ctx.omitted--
     }
     const school = this.school(f.agent),
-      catalog = school.catalog().slice(0, 64)
+      catalog = school.catalog().slice(0, 64).filter(s => this.eligible(f, s.id, 'skill'))
     const compatible = routes(
       school,
       f.input,
@@ -412,6 +443,7 @@ export class Engine {
         maxBytes: Math.min(8192, free() - 80),
         automatic: true,
       })
+      ctx.memories.hits = ctx.memories.hits.filter(m => this.eligible(f, m.id, 'fact'))
     }
     ensure(free() >= 0, 'budget overflow')
     return ctx
@@ -456,6 +488,7 @@ export class Engine {
       case 'perform': {
         ensure(retain, 'forbidden durable receipt')
         str(a.version, 100)
+        ensure(this.eligible(f, a.version, 'skill'), 'previously declined use')
         ensure(routes(school, f.input, [a.contract]).state === 'unique', 'invalid input shape')
         const receipt = school.apply(a.contract, f.input, a.version)
         f.trace.push({ op: 'perform', result: { receipt: receipt.id, skill: receipt.skill } })
@@ -471,17 +504,20 @@ export class Engine {
         f.result = output
         return a.op === 'answer' ? { kind: a.op, value: output } : { kind: a.op }
       }
-      case 'recall':
-        observe(
-          this.mind(agent).recall(a.query, {
+      case 'recall': {
+        const found = this.mind(agent).recall(a.query, {
             maxBytes: Math.min(8192, j.budget.contextBytes / 2),
             notes: retain,
-          }),
-        )
+        })
+        found.hits = found.hits.filter(m => this.eligible(f, m.id, 'fact'))
+        observe(found)
         return { kind: a.op }
-      case 'resolve':
-        observe(this.mind(agent).resolve(a.key))
+      }
+      case 'resolve': {
+        const found = this.mind(agent).resolve(a.key)
+        observe(found.evidence.some(id => !this.eligible(f, id, 'fact')) ? { state: 'unknown', evidence: [] } : found)
         return { kind: a.op }
+      }
       case 'note': {
         const text = str(a.text, 512)
         let ref: string | undefined
@@ -496,6 +532,8 @@ export class Engine {
       }
       case 'apply': {
         ensure(retain, 'forbidden durable receipt')
+        const active = school.current(a.contract)
+        ensure(active && this.eligible(f, active.id, 'skill'), 'unavailable method for this request')
         const r = school.apply(a.contract, a.input)
         observe({ receipt: r.id, skill: r.skill, output: r.output })
         return { kind: a.op, receipt: r.id, skill: r.skill, input: a.input }
@@ -688,6 +726,13 @@ export class Engine {
     return this.save(j, { kind: 'leaseExpired', detail: {} })
   }
   async step(id: string): Promise<Job> {
+    const job = await this.advance(id)
+    for (const agent of new Set(job.frames.map(frame => frame.agent))) {
+      if (this.host.fixtures?.[agent]) this.review(agent)
+    }
+    return job
+  }
+  private async advance(id: string): Promise<Job> {
     let j = this.read(id)
     const at = this.db.clock()
     if (j.lease) {

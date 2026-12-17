@@ -1,3 +1,5 @@
+**The purpose of Continuum is to make intelligence cumulative.**
+
 # Continuum handoff for the next agent
 
 ## Current boundary

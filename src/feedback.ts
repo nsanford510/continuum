@@ -110,6 +110,7 @@ export function applyFeedback(db: Store, scope: Scope, raw: Feedback, policy?: L
   }
   if (label.kind === 'selection') {
     ensure(typeof label.appropriate === 'boolean' && job?.state !== 'completed', 'invalid or settled selection')
+    ensure(db.get(scope, 'memory', label.version) || db.get(scope, 'skill', label.version), 'unavailable selection')
     result.verdict = label.appropriate ? 'confirmed' : 'conflict'
     result.version = label.version
   } else {

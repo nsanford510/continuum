@@ -5,6 +5,7 @@ import type { Program, Pair } from './intent.ts'
 import { Mind } from './memory.ts'
 
 export type Case = Pair & {
+  depends?: string[]
   id: string
   contract: string
   split: 'train' | 'sealed' | 'regression'
@@ -12,6 +13,7 @@ export type Case = Pair & {
   used: boolean
 }
 export type Skill = {
+  proposal?: string
   id: string
   contract: string
   program: Program
@@ -22,7 +24,7 @@ export type Skill = {
   proof: { train: number; sealed: number; regression: number; digest: string }
   description: string
 }
-export type Proposal = { id: string; contract: string; program: Program; source: string }
+export type Proposal = { id: string; contract: string; program: Program; source: string; depends?: string[] }
 export type Result = {
   status: 'promoted' | 'rejected' | 'abstained'
   reason: string
@@ -56,7 +58,13 @@ export class School {
     ident(contract)
     return this.db.byContract<Case>(this.who, 'sample', contract).sort((a, b) => a.id.localeCompare(b.id))
   }
-  teach(contract: string, split: 'train' | 'sealed', examples: Pair[], source: string) {
+  private dependencies(ids?: string[]) {
+    if (!ids?.length) return undefined
+    const mind = new Mind(this.db, this.who)
+    ensure(Array.isArray(ids) && ids.length <= 16 && ids.every(id => mind.valid(id)), 'invalid evidence dependencies')
+    return [...new Set(ids)]
+  }
+  teach(contract: string, split: 'train' | 'sealed', examples: Pair[], source: string, depends?: string[]) {
     ident(contract)
     str(source, 200)
     ensure(
@@ -80,16 +88,17 @@ export class School {
           'previously served input is not sealed',
         )
         batch.add(id)
-        patches.push(change('sample', id, { id, contract, split, input, expected, source, used: false }))
+        patches.push(change('sample', id, { id, contract, split, input, expected, source, used: false,
+          depends: this.dependencies(depends) }))
       }
       this.db.append(this.who, 'labelled', { contract, source, split, count: examples.length }, patches)
     })
   }
-  propose(contract: string, program: Program, source: string) {
+  propose(contract: string, program: Program, source: string, depends?: string[]) {
     validate(program)
     ident(contract)
     str(source, 200)
-    const p: Proposal = { id: uid(), program, source, contract }
+    const p: Proposal = { id: uid(), program, source, contract, depends: this.dependencies(depends) }
     this.db.append(this.who, 'candidate', { contract, id: p.id }, [change('proposal', p.id, p)])
     return p
   }
@@ -162,6 +171,7 @@ export class School {
       }
       const skill: Skill = {
         id: uid(),
+        proposal: proposal?.id,
         contract,
         hash,
         program,

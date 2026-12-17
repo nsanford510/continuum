@@ -47,7 +47,7 @@ export class Practice {
     }
     return this.rehearse(exercise)
   }
-  rehearse(exercise: Exercise): Outcome {
+  rehearse(exercise: Exercise, allowProposals = true): Outcome {
     const { contract, description } = exercise,
       school = this.school
     const cases = school.cases(contract),
@@ -63,9 +63,9 @@ export class Practice {
         .filter((e) => e.kind === 'practiced')
         .map((e) => (e.data as { proposal: string }).proposal),
     )
-    const candidate = school.db
+    const candidate = allowProposals ? school.db
       .list<Proposal>(school.who, 'proposal')
-      .find((p) => p.contract === contract && !reviewed.has(p.id))
+      .find((p) => p.contract === contract && !reviewed.has(p.id)) : undefined
     const report = school.evaluate(contract, description, candidate?.id)
     school.db.append(school.who, 'practiced', {
       contract,

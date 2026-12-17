@@ -124,6 +124,13 @@ export function withdraw(db: Store, scope: Scope, source: string) {
     db.run(`DELETE FROM recall WHERE EXISTS (
       SELECT 1 FROM withdrawn_version b WHERE b.owner=recall.owner AND b.kind='memory' AND b.id=recall.key
     )`)
+    db.run(`UPDATE review_job SET state='cancelled',lease='',leaseUntil=0,lastFailure='withdrawn'
+      WHERE state IN ('pending','leased') AND (
+        (world=? AND agent=? AND fixtureSource=?) OR EXISTS (
+          SELECT 1 FROM withdrawn_version b WHERE b.owner=review_job.world||'/'||review_job.agent
+            AND b.id=review_job.target AND b.kind IN ('memory','skill','proposal')))`,
+      scope.world, scope.agent, source)
+    db.run('DELETE FROM repair_queue WHERE world=? AND agent=? AND source=?', scope.world, scope.agent, source)
     const affected = db.rows(
       'SELECT DISTINCT kind,id FROM lineage WHERE owner=? AND source=? ORDER BY kind,id', owner, source,
     ).map(row => ({ kind: row.kind as Table, id: row.id as string }))
