@@ -14,6 +14,7 @@ import type { Feedback } from './feedback.ts'
 import { drainReviews } from './review.ts'
 import type { Fixtures } from './review.ts'
 import { withdraw } from './lineage.ts'
+import { projectTimeline } from './timeline.ts'
 
 export type Tool = {
   version: string
@@ -415,6 +416,15 @@ export class Engine {
     return this.db
       .rows('SELECT body FROM journal WHERE run=? ORDER BY seq', id)
       .map((r) => JSON.parse(r.body))
+  }
+  /** Privileged read-only inspection. Never included in a model context or a capsule. */
+  timeline(agent: string, id: string) {
+    this.scope(agent)
+    return this.db.transaction(() => {
+      const j = this.read(id)
+      ensure(j.owner === agent, 'unknown run')
+      return projectTimeline(inspectLearning(this.db, j), agent, j.status)
+    })
   }
   /** Privileged read-only inspection. Never included in a model context or a capsule. */
   learning(id: string) {

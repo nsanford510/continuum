@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Continuum · Run Timeline</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-title">
+          <h1>Continuum</h1>
+          <span class="badge badge-schema">learning-timeline/1</span>
+          <span class="badge badge-sandbox">Synthetic Local Sandbox · Read-Only</span>
+        </div>
+        <p class="brand-subtitle">
+          Commit decisions beside later independent verdicts. Open checks stay visible after completion.
+        </p>
+      </div>
+      <div id="session-bar" class="session-bar" aria-live="polite"></div>
+    </header>
+
+    <main id="app-root" class="workspace"></main>
+
+    <footer class="boundary-footer">
+      <p>
+        <strong>Projection boundary:</strong> This read-only view omits task text, inputs, returned values,
+        evidence references, external identifiers, and child-agent events. Ownership is derived strictly from
+        the server-bound authenticated session.
+      </p>
+    </footer>
+
+    <script type="module" src="/src/app.mjs"></script>
+  </body>
+</html>

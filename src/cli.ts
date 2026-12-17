@@ -86,6 +86,7 @@ const ops = {
   status: 'run',
   journal: 'run',
   learning: 'run',
+  timeline: 'run',
   cancel: 'run',
   pack: '',
   restore: 'capsule, trustedDigest',
@@ -161,6 +162,8 @@ async function request(r: Record<string, any>) {
       return engine.journal(r.run)
     case 'learning':
       return engine.learning(r.run)
+    case 'timeline':
+      return engine.timeline(agent, r.run)
     case 'cancel':
       return engine.cancel(r.run)
     case 'pack':
