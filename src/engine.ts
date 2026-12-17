@@ -2,10 +2,14 @@ import { canonical, compact, ensure, ident, sha, size, str, uid, Store } from '.
 import type { Scope, Value } from './store.ts'
 import type { Action, Context, Model, Signal } from './model.ts'
 import { Mind } from './memory.ts'
+import type { Memory } from './memory.ts'
 import { School } from './learn.ts'
+import type { Skill } from './learn.ts'
 import { execute, validate } from './intent.ts'
 import { routes } from './route.ts'
-import { commitLearning, inspectLearning, previousReference } from './learning.ts'
+import { commitLearning, declined, inspectLearning, previousReference } from './learning.ts'
+import { projectTimeline } from './timeline.ts'
+import { declinedParaphrase, guardApplies, interpretClaimQuery } from './applicability.ts'
 import type { FrameResult, LearningPolicy, Outcome, Submission, Transition, UseDecisionInput } from './learning.ts'
 import { direct } from './direct.ts'
 import type { DirectRequest } from './direct.ts'
@@ -295,7 +299,8 @@ export class Engine {
   review(agent?: string) {
     if (this.db.db.isTransaction) return []
     const agents = agent ? [ident(agent)] : Object.keys(this.host.roles)
-    return agents.flatMap((a) => drainReviews(this.db, this.scope(a), this.host.fixtures, this.host.learning))
+    return agents.flatMap((a) => drainReviews(this.db, this.scope(a), this.host.fixtures, this.host.learning,
+      { retryDelayMs: 1000 }))
   }
   private role(agent: string) {
     return lookup(this.host.roles, agent)
@@ -417,6 +422,14 @@ export class Engine {
       .map((r) => JSON.parse(r.body))
   }
   /** Privileged read-only inspection. Never included in a model context or a capsule. */
+  timeline(agent: string, id: string) {
+    this.scope(agent)
+    return this.db.transaction(() => {
+      const j = this.read(id)
+      ensure(j.owner === agent, 'unknown run')
+      return projectTimeline(inspectLearning(this.db, j), agent, j.status)
+    })
+  }
   learning(id: string) {
     return inspectLearning(this.db, this.read(id))
   }
@@ -424,6 +437,31 @@ export class Engine {
     return this.read(id)
       .frames.filter((f) => f.status === 'approval' || f.status === 'uncertain' || f.status === 'executing')
       .map((f) => ({ status: f.status, agent: f.agent, frame: f.id, ...f.effect }))
+  }
+  private eligible(f: Frame, version: string, kind: 'fact' | 'skill', actualInput: Value = f.input) {
+    if (kind === 'skill') {
+      const skill = this.db.get<Skill>(this.scope(f.agent), 'skill', version)
+      if (!skill || (skill.guard && !guardApplies(skill.guard, skill.contract, skill.description, f.goal, actualInput).ok))
+        return false
+    } else {
+      const mind = this.mind(f.agent)
+      const record = this.db.get<Memory>(mind.who, 'memory', version)
+      if (record?.kind === 'fact' && f.input === null && declinedParaphrase(this.db, mind.who,
+        this.host.learning?.version ?? defaultPolicy, version, record.claim?.subject ?? record.key, f.goal)) return false
+      if (record?.claim) {
+        // A one-value citation can only satisfy a single, unambiguous slot.
+        if (size(f.goal) > 2000) return false
+        const schema = mind.claimSchema()
+        const queries = interpretClaimQuery(f.goal, { subjects: schema.subjects,
+          properties: schema.properties.map(name => ({ name })),
+          boundaries: schema.boundaries.map(name => ({ name })) })
+        if (queries.length !== 1) return false
+        const slot = mind.resolveClaim(queries[0])
+        if (slot.status !== 'known' || slot.memoryId !== version) return false
+      }
+    }
+    return !declined(this.db, this.scope(f.agent), this.host.learning?.version ?? defaultPolicy,
+      f.goal, f.input, version, kind)
   }
   private context(j: Job, f: Frame): Context {
     const role = this.role(f.agent),
@@ -463,7 +501,7 @@ export class Engine {
       ctx.omitted--
     }
     const school = this.school(f.agent),
-      catalog = school.catalog().slice(0, 64)
+      catalog = school.catalog().slice(0, 64).filter(s => this.eligible(f, s.id, 'skill'))
     const compatible = routes(
       school,
       f.input,
@@ -485,6 +523,7 @@ export class Engine {
         maxBytes: Math.min(8192, free() - 80),
         automatic: true,
       })
+      ctx.memories.hits = ctx.memories.hits.filter(m => this.eligible(f, m.id, 'fact'))
     }
     ensure(free() >= 0, 'budget overflow')
     return ctx
@@ -529,6 +568,7 @@ export class Engine {
       case 'perform': {
         ensure(retain, 'forbidden durable receipt')
         str(a.version, 100)
+        ensure(this.eligible(f, a.version, 'skill'), 'previously declined use')
         ensure(routes(school, f.input, [a.contract]).state === 'unique', 'invalid input shape')
         const receipt = school.apply(a.contract, f.input, a.version)
         f.trace.push({ op: 'perform', result: { receipt: receipt.id, skill: receipt.skill } })
@@ -544,17 +584,20 @@ export class Engine {
         f.result = output
         return a.op === 'answer' ? { kind: a.op, value: output } : { kind: a.op }
       }
-      case 'recall':
-        observe(
-          this.mind(agent).recall(a.query, {
+      case 'recall': {
+        const found = this.mind(agent).recall(a.query, {
             maxBytes: Math.min(8192, j.budget.contextBytes / 2),
             notes: retain,
-          }),
-        )
+        })
+        found.hits = found.hits.filter(m => this.eligible(f, m.id, 'fact'))
+        observe(found)
         return { kind: a.op }
-      case 'resolve':
-        observe(this.mind(agent).resolve(a.key))
+      }
+      case 'resolve': {
+        const found = this.mind(agent).resolve(a.key)
+        observe(found.evidence.some(id => !this.eligible(f, id, 'fact')) ? { state: 'unknown', evidence: [] } : found)
         return { kind: a.op }
+      }
       case 'note': {
         const text = str(a.text, 512)
         let ref: string | undefined
@@ -569,6 +612,8 @@ export class Engine {
       }
       case 'apply': {
         ensure(retain, 'forbidden durable receipt')
+        const active = school.current(a.contract)
+        ensure(active && this.eligible(f, active.id, 'skill', a.input), 'unavailable method for this request')
         const r = school.apply(a.contract, a.input)
         observe({ receipt: r.id, skill: r.skill, output: r.output })
         return { kind: a.op, receipt: r.id, skill: r.skill, input: a.input }

@@ -1,4 +1,4 @@
-import { canonical, compact, ensure, equal, ident, sha, size, str, terms, uid } from './store.ts'
+import { canonical, compact, ensure, equal, ident, scopeKey, sha, size, str, terms, uid } from './store.ts'
 import type { Scope, Store, Value } from './store.ts'
 import { execute, fingerprint } from './intent.ts'
 import type { Program } from './intent.ts'
@@ -6,7 +6,7 @@ import { School } from './learn.ts'
 import type { Receipt, Skill, SkillGuard } from './learn.ts'
 import { Mind } from './memory.ts'
 import type { ClaimQuery, SlotResolution } from './memory.ts'
-import { recordUseDecision } from './learning.ts'
+import { declined, recordUseDecision } from './learning.ts'
 import type { UseChannel, UseOutcome } from './learning.ts'
 import { blocked, isWithdrawn } from './lineage.ts'
 import { shape } from './route.ts'
@@ -222,7 +222,8 @@ export function selectSkill(
   for (const item of catalog) {
     if (options.allowed && !options.allowed.includes(item.contract)) continue
     const skill = school.current(item.contract)
-    if (skill && !blocked(db, scope, 'skill', skill.id)) activeSkills.push(skill)
+    if (skill && !blocked(db, scope, 'skill', skill.id) &&
+      !declined(db, scope, 'synthetic-local/1', query, input, skill.id, 'skill')) activeSkills.push(skill)
   }
   const offered = activeSkills.map((s) => ({ contract: s.contract, version: s.id }))
   const channel: UseChannel = options.channel ?? 'language'
@@ -468,28 +469,48 @@ export function evaluateSkillExams(
     overrideGuard?: Record<string, SkillGuard>
   } = {},
 ) {
-  const execResult = school.evaluate(contract, description, options.proposalId)
-  const cases = casesApplicability(school.db, school.who, contract)
-  const guard = options.guard ?? (cases.length ? learnGuard(cases) : { keywordsAny: informative(description) })
-  const selection = cases.length
-    ? evaluateApplicability(school.db, school.who, contract, guard, {
-        allowed: options.allowed,
-        overrideGuard: options.overrideGuard,
-      })
-    : { status: 'passed' as const, passed: 0, total: 0, failures: [] }
-  const executionPassed = execResult.status === 'promoted' || !!school.current(contract)
-  if (execResult.status === 'promoted' && execResult.skill && selection.status === 'passed') {
-    const updated: Skill = { ...execResult.skill, guard }
-    school.db.append(school.who, 'qualified', { contract, id: updated.id, guard }, [
-      { table: 'skill', id: updated.id, value: updated },
-    ])
-  }
-  return {
-    execution: execResult,
-    selection,
-    guard,
-    overall: executionPassed && selection.status === 'passed' ? ('passed' as const) : ('failed' as const),
-  }
+  const { db, who } = school
+  return db.transaction(() => {
+    const cases = casesApplicability(db, who, contract)
+    const training = cases.filter(c => c.split === 'train')
+    const guard = options.guard ?? (training.length ? learnGuard(training) : { keywordsAny: informative(description) })
+    // A method awaiting its second exam must never be visible to other readers.
+    const fresh = school.cases(contract).filter(c => c.split === 'sealed' && !c.used)
+    db.db.exec('SAVEPOINT skill_exams')
+    try {
+      const execution = school.evaluate(contract, description, options.proposalId)
+      const selection = cases.length
+        ? evaluateApplicability(db, who, contract, guard, {
+            allowed: options.allowed, overrideGuard: options.overrideGuard,
+          })
+        : { status: 'passed' as const, passed: 0, total: 0, failures: [] }
+      const promoted = execution.status === 'promoted'
+      const incumbentOnly = !options.proposalId && execution.status === 'abstained' && !!school.current(contract)
+      const passed = (promoted || incumbentOnly) && selection.status === 'passed'
+      if (promoted && !passed) {
+        // Discard the tentative head, preserve the old head and consume the examined cases.
+        db.db.exec('ROLLBACK TO skill_exams')
+        db.append(who, 'evaluationRejected', { contract, reason: 'failed applicability exam',
+          failedCases: selection.failures.map(f => f.id) }, fresh.map(c => ({
+          table: 'sample', id: c.id, value: { ...c, used: true },
+        })))
+        execution.status = 'rejected'
+        execution.reason = 'failed applicability exam'
+        delete execution.skill
+      } else if (passed && execution.skill) {
+        const updated: Skill = { ...execution.skill, guard }
+        db.append(who, 'qualified', { contract, id: updated.id, guard }, [
+          { table: 'skill', id: updated.id, value: updated },
+        ])
+        execution.skill = updated
+      }
+      db.db.exec('RELEASE skill_exams')
+      return { execution, selection, guard, overall: passed ? ('passed' as const) : ('failed' as const) }
+    } catch (error) {
+      db.db.exec('ROLLBACK TO skill_exams; RELEASE skill_exams')
+      throw error
+    }
+  })
 }
 
 export type Disagreement = {
@@ -810,6 +831,30 @@ export function interpretClaimQuery(query: string, vocabulary?: ClaimVocabulary)
     })
   }
   return slots
+}
+
+// A reviewed counterexample can transfer to a paraphrase only when both questions
+// resolve to one identical slot in a known vocabulary. Never infer a positive fact.
+export function declinedParaphrase(db: Store, scope: Scope, policy: string, version: string,
+  subject: string, goal: string) {
+  const prior = db.rows(`SELECT json_extract(d.interpretation,'$.goal') AS goal FROM candidate c
+    JOIN review_result r ON r.world=c.world AND r.agent=c.agent AND r.candidate=c.id
+    JOIN feedback_event f ON f.world=r.world AND f.agent=r.agent AND f.key=r.feedback
+    JOIN use_decision d ON d.world=f.world AND d.agent=f.agent AND d.event=f.event
+    JOIN learning_event e ON e.world=d.world AND e.agent=d.agent AND e.key=d.event
+    WHERE c.world=? AND c.agent=? AND c.expires>? AND c.target=r.target AND r.target=? AND r.checker='check-selection/1'
+      AND e.policy=? AND e.outcome='cite' AND json_extract(f.result,'$.verdict')='conflict'
+      AND NOT EXISTS (SELECT 1 FROM source_withdrawal WHERE owner=? AND source=f.source)`,
+    scope.world, scope.agent, db.clock(), version, policy, scopeKey(scope))
+  if (!prior.length) return false
+  const slot = (text: string) => {
+    if (!text || size(text) > 2000 || !matchPhrase(text, subject)) return
+    const slots = interpretClaimQuery(text, { subjects: [subject] })
+    if (slots.length === 1 && defaultProperties.some(p => p.name === slots[0].property)) return canonical(slots[0])
+  }
+  const requested = slot(goal)
+  return !!requested && prior.some(row => slot(row.goal) === requested &&
+    declined(db, scope, policy, row.goal, null, version, 'fact'))
 }
 
 /** Resolve explicit host-supplied typed claim slots with immediate re-pinning and decision logging. */

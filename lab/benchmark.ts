@@ -50,11 +50,12 @@ assert.equal(membershipAnalogy.adopted, true)
 assert.equal(visitsAnalogy.adopted, false)
 
 const study = await runCumulativeTransferStudy()
-assert.equal(study.capabilityClaimValidated, true)
+assert.equal(study.scenarioChecksPassed, true)
 
 if (process.argv.includes('--json')) {
   console.log(canonical({ study, analogies: { membershipAnalogy, visitsAnalogy } }))
 } else {
+  console.log('Scripted scenarios use different controllers. Scores do not establish a capability gain.')
   for (const rep of [study.primary, study.replication]) {
     console.log(`Family ${rep.family} (seeds=${rep.seeds.join(',')}, integrity=${rep.integrityValid})`)
     for (const arm of ['cold', 'transcript', 'without_counterexamples', 'reviewed', 'oracle_routing'] as const) {

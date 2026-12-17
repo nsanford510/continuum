@@ -1,7 +1,7 @@
 import { fingerprint } from './intent.ts'
 import { School } from './learn.ts'
 import type { Receipt } from './learn.ts'
-import { recordDirect } from './learning.ts'
+import { declined, recordDirect } from './learning.ts'
 import type { FrameResult, LearningPolicy } from './learning.ts'
 import { Mind } from './memory.ts'
 import { shape } from './route.ts'
@@ -72,6 +72,7 @@ export function direct(
     } else {
       const school = new School(db, scope)
       const skill = school.current(r.contract)
+      ensure(!declined(db, scope, version, 'apply', r, r.version, 'skill'), 'previously declined use')
       ensure(skill && skill.id === r.version && fingerprint(skill.program) === skill.hash,
         'unavailable direct skill version')
       const signature = shape(r.input)

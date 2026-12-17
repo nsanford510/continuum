@@ -1,11 +1,12 @@
-
- # Continuum
+# Continuum
 
 An experimental, local-first agent runtime for carrying evidence and executable procedures across model changes. Its public interfaces are a TypeScript library and a JSON-lines host process. It makes no network calls during normal offline execution. There is no hosted service, background daemon, bundled model or connection to an existing application.
 
 **The goal is for a successor to solve a problem its predecessor already solved, explain why the solution fits, and stop using it when the evidence changes.** See the [roadmap and implementation plan](ROADMAP.md), [original vision](docs/original/Continuum-Vision.pdf) and [engineering blueprint](docs/original/Continuum-Blueprint.md).
 
 ## Inspect a handoff
+
+Run `node lab/succession.ts` to see a trusted correction survive a restart and lead to a tested repair. Run `node lab/paired.ts` to compare repeated mistakes under the same scripted controller. The [interface guide](docs/INTERFACE.md) includes a read-only run timeline and sample JSON.
 
 Run `node lab/turns.ts` to watch one scripted agent leave a discrepancy for a successor. Add `--json` to receive a `learning-report/1` from a host with no model. The report lists committed decisions, pending checks and coverage discrepancies. It does not promote claims. [Agent handoff](AGENTS.md) explains the design decisions, regression tests and next experiment.
 

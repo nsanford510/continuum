@@ -454,79 +454,91 @@ export function adoptExperiment(
     }
   }
   ensure(uniqueTrain.length >= 3, 'at least three distinct public cases required for adoption')
-  const sealedPool = privateExec.filter((c) => !seenInputs.has(canonical(c.input)))
-  const trainSet = sealedPool.length >= 2 ? uniqueTrain : uniqueTrain.slice(0, uniqueTrain.length - 2)
-  const sealedSet = sealedPool.length >= 2 ? sealedPool : uniqueTrain.slice(-2)
+  const trainSet = uniqueTrain
+  const sealedSet = privateExec.filter(c => {
+    const key = canonical(c.input)
+    if (seenInputs.has(key)) return false
+    seenInputs.add(key)
+    return true
+  })
+  if (sealedSet.length < 2) return {
+    adopted: false, status: 'refused', reason: 'need_fresh_local_exam',
+    publicPassed, publicTotal: publicCases.length, privateExecutionPassed, privateExecutionTotal: privateExec.length,
+    applicabilityPassed: 0, applicabilityTotal: privateApp.length, learnedCounterexamples: 0,
+  }
   ensure(trainSet.length >= 3 && sealedSet.length >= 2, 'need three train and two sealed cases')
 
-  const allAppCases = [...question.applicability, ...privateApp]
-  const guard = methods.candidate.guard ?? (allAppCases.length ? learnGuard(allAppCases) : undefined)
+  // Private questions can refute a guard. They cannot teach one or enter a later publication.
+  const allAppCases = [...question.applicability, ...privateApp.map(c => ({ ...c, split: 'sealed' as const }))]
+  const guard = methods.candidate.guard ?? learnGuard(question.applicability)
 
-  // Install inside a savepoint/transaction? School.evaluate uses transactions; roll back if applicability fails!
-  const beforeCount = school.cases(question.contract).length
-  ensure(beforeCount === 0, 'receiver scope already has contract cases')
+  // Keep the candidate invisible to other connections until both exams have finished.
+  return db.transaction((): AdoptionOutcome => {
+    const beforeCount = school.cases(question.contract).length
+    ensure(beforeCount === 0, 'receiver scope already has contract cases')
 
-  school.teach(question.contract, 'train', trainSet, source)
-  school.teach(question.contract, 'sealed', sealedSet, source)
-  const prop = school.propose(question.contract, methods.candidate.program, source, undefined, guard)
-  const evalResult = school.evaluate(question.contract, question.description, prop.id)
-  if (evalResult.status !== 'promoted' || !evalResult.skill) {
-    return {
-      adopted: false,
-      status: 'rejected',
-      reason: 'evaluation_rejected:' + evalResult.reason,
-      publicPassed,
-      publicTotal: publicCases.length,
-      privateExecutionPassed,
-      privateExecutionTotal: privateExec.length,
-      applicabilityPassed: 0,
-      applicabilityTotal: allAppCases.length,
-      learnedCounterexamples: experiments.counterexamples.length,
-    }
-  }
-
-  let appPassed = 0
-  if (allAppCases.length) {
-    teachApplicability(db, scope, question.contract, allAppCases.map((c, idx) => ({
-      ...c,
-      id: c.id ?? sha(canonical([question.contract, idx, c.query, c.input])),
-      source,
-    })))
-    const appReport = evaluateApplicability(db, scope, question.contract, guard!)
-    appPassed = appReport.passed
-    if (appReport.status !== 'passed') {
-      // Quarantine the skill in the clean scope because it failed the local applicability exam.
-      db.append(scope, 'quarantined', { contract: question.contract, reason: 'failed_applicability_exam' }, [
-        { table: 'head', id: question.contract, value: { id: null, blocked: [evalResult.skill.hash] } },
-      ])
+    school.teach(question.contract, 'train', trainSet, source)
+    school.teach(question.contract, 'sealed', sealedSet, source)
+    const prop = school.propose(question.contract, methods.candidate.program, source, undefined, guard)
+    const evalResult = school.evaluate(question.contract, question.description, prop.id)
+    if (evalResult.status !== 'promoted' || !evalResult.skill) {
       return {
         adopted: false,
         status: 'rejected',
-        reason: 'failed_applicability_exam',
+        reason: 'evaluation_rejected:' + evalResult.reason,
         publicPassed,
         publicTotal: publicCases.length,
         privateExecutionPassed,
         privateExecutionTotal: privateExec.length,
-        applicabilityPassed: appPassed,
+        applicabilityPassed: 0,
         applicabilityTotal: allAppCases.length,
         learnedCounterexamples: experiments.counterexamples.length,
       }
     }
-  }
 
-  return {
-    adopted: true,
-    status: 'adopted',
-    reason: 'both_exams_passed',
-    publicPassed,
-    publicTotal: publicCases.length,
-    privateExecutionPassed,
-    privateExecutionTotal: privateExec.length,
-    applicabilityPassed: appPassed,
-    applicabilityTotal: allAppCases.length,
-    learnedCounterexamples: experiments.counterexamples.length,
-    skill: evalResult.skill,
-  }
+    let appPassed = 0
+    if (allAppCases.length) {
+      teachApplicability(db, scope, question.contract, allAppCases.map((c, idx) => ({
+        ...c,
+        id: c.id ?? sha(canonical([question.contract, idx, c.query, c.input])),
+        source,
+      })))
+      const appReport = evaluateApplicability(db, scope, question.contract, guard!)
+      appPassed = appReport.passed
+      if (appReport.status !== 'passed') {
+        // Quarantine the skill in the clean scope because it failed the local applicability exam.
+        db.append(scope, 'quarantined', { contract: question.contract, reason: 'failed_applicability_exam' }, [
+          { table: 'head', id: question.contract, value: { id: null, blocked: [evalResult.skill.hash] } },
+        ])
+        return {
+          adopted: false,
+          status: 'rejected',
+          reason: 'failed_applicability_exam',
+          publicPassed,
+          publicTotal: publicCases.length,
+          privateExecutionPassed,
+          privateExecutionTotal: privateExec.length,
+          applicabilityPassed: appPassed,
+          applicabilityTotal: allAppCases.length,
+          learnedCounterexamples: experiments.counterexamples.length,
+        }
+      }
+    }
+
+    return {
+      adopted: true,
+      status: 'adopted',
+      reason: 'both_exams_passed',
+      publicPassed,
+      publicTotal: publicCases.length,
+      privateExecutionPassed,
+      privateExecutionTotal: privateExec.length,
+      applicabilityPassed: appPassed,
+      applicabilityTotal: allAppCases.length,
+      learnedCounterexamples: experiments.counterexamples.length,
+      skill: evalResult.skill,
+    }
+  })
 }
 
 function sizeBytes(pkg: ExperimentPackage): number {

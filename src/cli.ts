@@ -14,6 +14,8 @@ import {
   routes,
   execute,
   canonical,
+  resolveClaimsQuery,
+  resolveClaimsTyped,
 } from './index.ts'
 import type { Scope, Role, Model } from './index.ts'
 import { selector } from './selector.ts'
@@ -86,6 +88,8 @@ const ops = {
   status: 'run',
   journal: 'run',
   learning: 'run',
+  timeline: 'run',
+  claims: 'query OR slots, operationId?, vocabulary?',
   cancel: 'run',
   pack: '',
   restore: 'capsule, trustedDigest',
@@ -161,6 +165,13 @@ async function request(r: Record<string, any>) {
       return engine.journal(r.run)
     case 'learning':
       return engine.learning(r.run)
+    case 'timeline':
+      return engine.timeline(agent, r.run)
+    case 'claims':
+      ensure((typeof r.query === 'string') !== Array.isArray(r.slots), 'supply query or slots')
+      return Array.isArray(r.slots)
+        ? resolveClaimsTyped(db, who, r.slots, { operationId: r.operationId })
+        : resolveClaimsQuery(db, who, r.query, r.vocabulary, { operationId: r.operationId })
     case 'cancel':
       return engine.cancel(r.run)
     case 'pack':

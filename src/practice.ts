@@ -1,6 +1,7 @@
 import { canonical, ensure, ident, str } from './store.ts'
 import type { Value } from './store.ts'
 import { School } from './learn.ts'
+import { casesApplicability, evaluateSkillExams } from './applicability.ts'
 import type { Grade, Result, Proposal } from './learn.ts'
 
 export type Exercise = { contract: string; description: string; source: string }
@@ -76,7 +77,9 @@ export class Practice {
           .list<Proposal>(school.who, 'proposal')
           .find((p) => p.contract === contract && !reviewed.has(p.id))
       : undefined
-    const report = school.evaluate(contract, description, candidate?.id)
+    const report = casesApplicability(school.db, school.who, contract).length
+      ? evaluateSkillExams(school, contract, description, { proposalId: candidate?.id }).execution
+      : school.evaluate(contract, description, candidate?.id)
     school.db.append(school.who, 'practiced', {
       contract,
       proposal: candidate?.id ?? null,

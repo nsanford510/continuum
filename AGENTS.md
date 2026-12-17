@@ -1,8 +1,12 @@
+**The purpose of Continuum is to make intelligence cumulative.**
+
 # Continuum handoff for the next agent
 
 ## Current boundary
 
-Read the [implementation roadmap](ROADMAP.md) for the next deliverable and its acceptance tests. The engine can identify what happened, what is new within a scope, and which questions are still open. A candidate has no authority. No new check runs automatically. The existing host-controlled School and Practice APIs remain the only way to grade or promote procedures.
+Every committed turn records a learning decision, including when there is nothing new to keep. A candidate has no authority. With trusted fixtures configured, the engine runs bounded receipt reviews after commits and on restart. A model cannot grade itself. A procedure can compute exactly what its contract promises and still be wrong for the request.
+
+Read the [roadmap](ROADMAP.md) for the experimental gates. For interface or infrastructure work, start with the [read-only timeline and mock response](docs/INTERFACE.md). Keep the host and its evidence store private.
 
 Run these from the directory containing this file with Node.js 24.12 or newer. They use synthetic data, temporary stores and scripted providers.
 
@@ -12,14 +16,16 @@ node lab/audit.ts
 node lab/replay.ts
 node lab/demo.ts
 node lab/turns.ts
-node lab/turns.ts --json
+node lab/succession.ts
+node lab/quartz.ts
+node lab/paired.ts
 ```
 
-The last two commands each construct a new four-turn handoff. One procedure returns `" MOSS "`. A separate example returns `"MOSS"`. SQLite closes and a different scripted controller declines the answer. A host with no model reads five decisions and four outstanding checks. The extra decision records a tool observation. The original skill stays active. The example demonstrates a scripted comparison and durable review requests. Automatic correction remains work for the next milestone.
+`turns.ts` leaves a discrepancy open. `succession.ts` adds an independent label, suspends the failing procedure and tries a repair against fresh cases and the old failure. `quartz.ts` runs public property and scope probes. `paired.ts` keeps the controller logic fixed and varies the evidence inherited across restarts. Run `npm ci` and `npm run check` for the separate TypeScript check.
 
 ## Where to start
 
-- `src/engine.ts` owns frame reduction, permissions, leases and the save boundary. `src/learning.ts` owns event identities, novelty, review obligations and diagnostics. `src/store.ts` creates schema version 1 outside the portable history.
+- `src/engine.ts` owns frame reduction, permissions, leases and the save boundary. `src/learning.ts` owns event identities, novelty, review obligations and diagnostics. `src/store.ts` migrates the local learning tables to version 3 outside the portable history.
 - Read `engine.learning(runId)` or send `{"op":"learning","run":"<run-id>"}` to the privileged NDJSON host. The report schema is `learning-report/1`. Check both `missing` and `unexpected` before using a run. A mismatch calls for investigation. Never reconstruct a missing observation by executing an effect again.
 - `events` records the observed operation, disposition, reason, scoped key and permitted references. Match `pending[].event` to `events[].key`. Each review pins a checker and a target. Receipt checks pin the skill version, with the exact receipt ID first in the event's `refs`. Other targets identify the cited version, proposal, note, effect or original event. The seven-day window limits active reuse. `expired` is a computed view. It leaves the underlying rows intact.
 - An unresolved external write has a different recovery path. Check `engine.pending(runId)`. Only an independently confirmed outcome may go to `reconcile`. Administrative approval and dispatch carry no evidence about success.
@@ -43,7 +49,7 @@ Test names above map to `test/<name>.test.ts`. Run everything from the repositor
 
 ## Limits and next experiment
 
-1. Implement milestone 2 with a pure fixture worker. Lease one pending job in scope, check outside the transaction, then revalidate scope, policy, target version, expiry and lease when applying a result. Start with the whitespace receipt. Verify the stale receiver cannot grade a replacement. Keep selection and computation verdicts independent. Test an interrupted worker and duplicate feedback before adding retries.
-2. Establish the source lineage and withdrawal rules before admitting sensitive material. All current stores are local plaintext. The learning filter covers new learning material only. Jobs, journals, history, old snapshots, and exported capsules can still hold content. Expiration does not erase bytes. Host access to SQLite is privileged.
-3. Build the typed applicability exam in milestone 3. The [Quartz fixture](acceptance/quartz.json) has 18 public probes in six stages. Keep expected answers and future mutations outside agent contexts. Compare typed lookup and language interpretation separately. Preserve the archived 9/12 result for each model.
-4. Current coverage is limited to Engine-managed runs. Pure helpers and existing manual host APIs do not create turn events. New idempotent direct service and feedback entry points, background grading, full provenance, deletion, publication and cross-domain evaluation remain deferred. Exact fingerprints miss paraphrases. Review expiry and policy changes still need enforcement by any future worker. No benchmark of improved model capability has been run.
+1. A selection conflict restricts the cited version in scope while the evidence is active. Paraphrase matching covers single properties in a small vocabulary with no extra input. Preserve the valid neighboring use and test withdrawal. See `test/negative-selection.test.ts`.
+2. Keep sealed examples out of training, published experiments and model context. A receiver needs a fresh local execution exam. Test a failed selection exam leaves no promoted version. See `test/inheritance.test.ts`.
+3. All stores are local plaintext. Withdrawal limits future use. Jobs, journals, old snapshots and exported capsules can retain content. Expiration does not erase bytes. Keep sensitive material out.
+4. The next experiment should vary the reviewer evidence under matched controller policies and costs on privately generated tasks. Measure correct answers lost to abstention as well as avoided mistakes. Repeat with genuinely different models before claiming transfer across models. Preserve the original evidence and the archived 9/12 results.

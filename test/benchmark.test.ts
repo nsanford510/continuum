@@ -94,16 +94,19 @@ test('boundary intervention transfers to library membership yet rejects library 
   assert.equal(pubTime.originWitness.passed, true)
 })
 
-test('five-world benchmark validates capability gain over cold and transcript across two world families', async () => {
+test('five-world scenarios reproduce expected differences without claiming a controlled gain', async () => {
   const study = await runCumulativeTransferStudy()
   assert.equal(study.schema, 'continuum-benchmark/1')
-  assert.equal(study.capabilityClaimValidated, true)
+  assert.equal(study.design, 'scripted-scenarios')
+  assert.equal(study.scenarioChecksPassed, true)
+  assert.equal(study.capabilityClaimValidated, false)
 
   for (const report of [study.primary, study.replication]) {
     assert.equal(report.seeds.length, 5)
     assert.equal(report.integrityValid, true)
-    assert.equal(report.capabilityGainClaimed, true)
-    assert.equal(report.efficiencyGainClaimed, true)
+    assert.deepEqual(report.scenarioChecks, { capability: true, efficiency: true })
+    assert.equal(report.capabilityGainClaimed, false)
+    assert.equal(report.efficiencyGainClaimed, false)
 
     const { cold, transcript, reviewed, without_counterexamples, oracle_routing } = report.byArm
     assert(reviewed.usefulCoverage.rate > cold.usefulCoverage.rate)

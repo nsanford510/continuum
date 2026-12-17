@@ -6,7 +6,7 @@ Continuum should make useful discoveries survive their authors. A model explores
 
 Every committed turn must ask what changed. An honest answer can be *nothing*, *already seen*, *private*, or *still unknown*. The engine should spend no extra model call to reach that decision. Over many model replacements we want the stock of **independently reproducible capabilities** to grow. A correction or withdrawal must be able to reduce what the agent can do today.
 
-## The demonstration to build next
+## The handoff demonstration
 
 Give an agent five labelled examples of uppercasing the last field of a ticket. All five lack surrounding spaces. Its procedure appears to work. Then it sees `"east| moss "`.
 
@@ -18,7 +18,7 @@ Give an agent five labelled examples of uppercasing the last field of a ticket. 
 | Fresh examples arrive | Compare a preserving program with a trimming program, then test the repair against fresh sealed cases and old failures | No program sees its final exam or supplies its own expected answer |
 | A different controller inherits the result | Execute the repaired method without generation when the request is unambiguous | Return `"MOSS"` for the last field, decline the same method for a first-field request |
 
-**Today the two demonstrations are separate.** [Turn accounting](lab/turns.ts) reaches the second row using a scripted comparison. [The existing repair demo](lab/demo.ts) exercises host-driven grading and repair. Milestone 2 connects them. Milestone 3 proves the last row under ambiguous requests.
+[Turn accounting](lab/turns.ts) reaches the second row using a scripted comparison. [Succession](lab/succession.ts) follows the correction through suspension, repair and replay. The separate [inheritance tests](test/inheritance.test.ts) check that a controller cannot force a near miss through a qualified method.
 
 ## Runtime contract
 
@@ -85,11 +85,23 @@ Implemented across [feedback.ts](src/feedback.ts), [review.ts](src/review.ts), [
 
 ### M5 · Measure whether intelligence accumulates
 
-- [x] Pre-register five synthetic worlds (`stations`), two controller replacements per world, a rule change and an untouched exam, then replicate on a fresh world family (`harbors`) in [benchmark.ts](src/benchmark.ts), [lab/benchmark.ts](lab/benchmark.ts), and [test/benchmark.test.ts](test/benchmark.test.ts). Compare `cold`, `transcript`, `reviewed`, `without_counterexamples`, and `oracle_routing` at matched budgets.
+- [x] Exercise five synthetic worlds (`stations`), two controller replacements per world, a rule change and a final exam, then repeat with a second world family (`harbors`) in [benchmark.ts](src/benchmark.ts), [lab/benchmark.ts](lab/benchmark.ts), and [test/benchmark.test.ts](test/benchmark.test.ts). Compare `cold`, `transcript`, `reviewed`, `without_counterexamples`, and `oracle_routing`.
 - [x] Report per-world and aggregate useful coverage, unsupported answers, recurrence, adaptation delay, cost of caution, harmful reuse, paired differences and resource costs (calls, bytes, elapsed time, human labels), with zero scope leaks, unapproved effects, withdrawn reuse or hidden-label exposure.
 - [x] Transfer the boundary intervention invariant (`boundaryPopulationOrigin` -> `testAnalogyTransfer` in [transfer.ts](src/transfer.ts)): accepts target-domain library membership (`+1, 0`) and rejects library visits (`0, 0`) even when words and input shapes match.
 
-**Gate.** `reviewed` outperforms `cold` and `transcript` with 0/15 unsupported claims, 0/20 recurrence, 0 harmful reuse, and lower call/byte cost across both `stations` and `harbors` (`capabilityClaimValidated: true`).
+**The capability gate remains open.** Each comparison group in `lab/benchmark.ts` uses different scripted decision rules. Passing those scenario checks confirms the expected behavior of those rules. The design cannot isolate the contribution of memory. The report distinguishes `scenarioChecksPassed` from `capabilityClaimValidated`.
+
+**A narrower result.** [The paired trial](lab/paired.ts) always picks the first eligible option or abstains. It reopens SQLite twice with new controller IDs and identical decision logic. Ten synthetic entities share the same question templates. Each condition uses 40 controller calls. The reviewed condition adds one independent selection verdict per entity. The typed condition supplies property metadata from the start.
+
+| Evidence | Initial errors | Repeat errors | Paraphrase errors | Correct marker answers |
+| --- | --- | --- | --- | --- |
+| Unreviewed | 10/10 | 10/10 | 10/10 | 10/10 |
+| Reviewed | 10/10 | 0/10 | 0/10 | 10/10 |
+| Typed | 0/10 | 0/10 | 0/10 | 10/10 |
+
+Exact matching alone left all ten paraphrases wrong. Matching a single known property lets the controller abstain on the population questions while retaining the marker. This result is limited to the tested vocabulary and templates.
+
+- [ ] Evaluate unseen properties, near misses and altered evidence with the same model, prompt, tools and budget in each group. Hold labels outside the runtime until scoring. Count the independent review cost, lost valid answers, errors and abstentions. Then repeat with different successor models.
 
 ## What becomes possible after the gates
 
@@ -108,4 +120,4 @@ node results/verify.mjs
 node lab/turns.ts --json
 ```
 
-Read [AGENTS.md](AGENTS.md) for existing invariants. Begin **2.1** with a failing test for an independent label arriving after a controller change. Leave a reproducible witness, a reason for the decision and the next unanswered question with every milestone.
+Read [AGENTS.md](AGENTS.md) for existing invariants and run `node lab/paired.ts` before extending the evaluation. Leave a reproducible witness, a reason for the decision and the next unanswered question with every milestone.
