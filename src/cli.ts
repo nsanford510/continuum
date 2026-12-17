@@ -77,6 +77,9 @@ const ops = {
   compute: 'program, input',
   routes: 'input, allowed, query?',
   dispatch: 'input, allowed',
+  direct: 'operationId, request',
+  feedback: 'event',
+  withdraw: 'source',
   start: 'goal, input?, limits?, submission?',
   step: 'run',
   drive: 'run',
@@ -119,9 +122,9 @@ async function request(r: Record<string, any>) {
     case 'consolidate':
       return mind.consolidate(r.keep)
     case 'teach':
-      return school.teach(r.contract, r.split, r.cases, r.source)
+      return school.teach(r.contract, r.split, r.cases, r.source, r.depends)
     case 'propose':
-      return school.propose(r.contract, r.program, r.source)
+      return school.propose(r.contract, r.program, r.source, r.depends)
     case 'evaluate':
       return school.evaluate(r.contract, r.description, r.proposal)
     case 'apply':
@@ -138,6 +141,12 @@ async function request(r: Record<string, any>) {
       return routes(school, r.input, r.allowed, r.query)
     case 'dispatch':
       return dispatch(school, r.input, r.allowed)
+    case 'direct':
+      return engine.direct(agent, r.operationId, r.request)
+    case 'feedback':
+      return engine.feedback(agent, r.event)
+    case 'withdraw':
+      return engine.withdraw(agent, r.source)
     case 'compute':
       return execute(r.program, r.input)
     case 'start':

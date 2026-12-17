@@ -154,6 +154,12 @@ export function applyFeedback(db: Store, scope: Scope, raw: Feedback, policy?: L
       world, agent, job.id,
     ).changes === 1, 'review completion failed')
   }
+  if (result.event && (result.verdict === 'confirmed' || result.verdict === 'conflict')) {
+    db.run(
+      'UPDATE use_decision SET verdict=? WHERE world=? AND agent=? AND event=?',
+      result.verdict, world, agent, result.event,
+    )
+  }
   return result
 }
 

@@ -124,6 +124,48 @@ export function withdraw(db: Store, scope: Scope, source: string) {
     db.run(`DELETE FROM recall WHERE EXISTS (
       SELECT 1 FROM withdrawn_version b WHERE b.owner=recall.owner AND b.kind='memory' AND b.id=recall.key
     )`)
+    const blockedIds = new Map<string, Set<string>>()
+    for (const row of db.rows(
+      `SELECT DISTINCT b.owner, b.id FROM withdrawn_version b JOIN projection p
+       ON b.owner=p.owner AND b.kind=p.section AND b.id=p.key AND b.seq=p.seq`,
+    )) {
+      let set = blockedIds.get(row.owner)
+      if (!set) {
+        set = new Set<string>()
+        blockedIds.set(row.owner, set)
+      }
+      set.add(row.id)
+    }
+    const jobs = db.rows(
+      `SELECT j.world, j.agent, j.candidate, j.checker, j.target, j.fixtureSource, e.run, e.refs
+       FROM review_job j
+       JOIN learning_event e ON e.world=j.world AND e.agent=j.agent AND e.key=j.event
+       WHERE j.state IN ('pending', 'leased', 'unresolved')`,
+    )
+    for (const job of jobs) {
+      const jobOwner = job.world + '/' + job.agent
+      const hidden = blockedIds.get(jobOwner)
+      const refs = JSON.parse(job.refs) as string[]
+      let dependent =
+        (jobOwner === owner && job.fixtureSource === source) ||
+        !!hidden?.has(job.target) ||
+        refs.some((r) => !!hidden?.has(r))
+      if (!dependent && job.checker === 'verify-input/1' && jobOwner === owner) {
+        const started = db.rows('SELECT body FROM journal WHERE run=? AND seq=1', job.run)[0]
+        if (started) {
+          const detail = JSON.parse(started.body)?.detail as { submission?: { source?: string } } | undefined
+          if (detail?.submission?.source === source) dependent = true
+        }
+      }
+      if (dependent) {
+        db.run(
+          `UPDATE review_job SET state='cancelled', lease='', leaseUntil=0, nextDue=0, lastFailure='withdrawn_source'
+           WHERE world=? AND agent=? AND candidate=?`,
+          job.world, job.agent, job.candidate,
+        )
+      }
+    }
+    db.run('DELETE FROM repair_queue WHERE world=? AND agent=? AND source=?', scope.world, scope.agent, source)
     const affected = db.rows(
       'SELECT DISTINCT kind,id FROM lineage WHERE owner=? AND source=? ORDER BY kind,id', owner, source,
     ).map(row => ({ kind: row.kind as Table, id: row.id as string }))

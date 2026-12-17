@@ -6,9 +6,14 @@ import { School } from './learn.ts'
 import { execute, validate } from './intent.ts'
 import { routes } from './route.ts'
 import { commitLearning, inspectLearning, previousReference } from './learning.ts'
-import type { FrameResult, LearningPolicy, Outcome, Submission, Transition } from './learning.ts'
+import type { FrameResult, LearningPolicy, Outcome, Submission, Transition, UseDecisionInput } from './learning.ts'
 import { direct } from './direct.ts'
 import type { DirectRequest } from './direct.ts'
+import { applyFeedback, resumeRepairs } from './feedback.ts'
+import type { Feedback } from './feedback.ts'
+import { drainReviews } from './review.ts'
+import type { Fixtures } from './review.ts'
+import { withdraw } from './lineage.ts'
 
 export type Tool = {
   version: string
@@ -33,6 +38,7 @@ export type Host = {
   tools?: Record<string, Tool>
   limits?: Partial<Limits>
   learning?: LearningPolicy
+  fixtures?: Fixtures
 }
 type Effect = {
   id: string
@@ -186,6 +192,44 @@ async function timed<T>(timeout: number, fn: (signal: AbortSignal) => Promise<T>
   }
 }
 
+function buildUseDecision(
+  ctx: Context,
+  model: Model,
+  reply: { ok: true; action: Record<string, unknown> } | { ok: false },
+  result: FrameResult,
+): UseDecisionInput | undefined {
+  const channel = model.id.startsWith('select/') ? ('selector' as const) : ('controller' as const)
+  const offered = [
+    ...ctx.memories.hits.map((m) => ({ kind: 'memory', key: m.key, id: m.id })),
+    ...ctx.skills.map((s) => ({ kind: 'skill', contract: s.contract, version: s.version, compatible: s.compatible })),
+  ]
+  const interpretation = { goal: ctx.goal, op: result.kind }
+  switch (result.kind) {
+    case 'cite':
+      return { channel, interpretation, offered, selected: result.memory, pinned: result.memory, outcome: 'cited', verdict: 'pending' }
+    case 'perform':
+    case 'apply': {
+      const requested = reply.ok && typeof reply.action?.version === 'string' ? reply.action.version : result.skill
+      return { channel, interpretation, offered, selected: requested, pinned: result.skill, outcome: 'executed', verdict: 'pending' }
+    }
+    case 'abstain':
+      return { channel, interpretation, offered, selected: 'abstain', pinned: 'none', outcome: 'abstained', verdict: 'none' }
+    case 'rejected': {
+      if (reply.ok) {
+        const op = reply.action?.op
+        if (op === 'cite' || op === 'perform' || op === 'apply') {
+          const selected = String(reply.action.version ?? reply.action.memory ?? reply.action.contract ?? 'unknown')
+          const outcome = result.code === 'unavailable' ? ('pin_failed' as const) : ('execution_failed' as const)
+          return { channel, interpretation, offered, selected, pinned: 'none', outcome, verdict: 'conflict' }
+        }
+      }
+      return undefined
+    }
+    default:
+      return undefined
+  }
+}
+
 /** Each actor sees its own memories. Delegation explicitly copies only the brief and JSON input. */
 export class Engine {
   db: Store
@@ -210,6 +254,18 @@ export class Engine {
       }
       for (const a of r.team || []) lookup(host.roles, ident(a))
     }
+    if (host.fixtures) {
+      for (const [agent, contracts] of Object.entries(host.fixtures)) {
+        lookup(host.roles, ident(agent))
+        for (const [contract, fixture] of Object.entries(contracts)) {
+          ident(contract)
+          str(fixture.source, 200)
+          str(fixture.version, 100)
+          ensure(typeof fixture.check === 'function', 'invalid fixture checker')
+        }
+      }
+    }
+    if (!this.db.db.isTransaction) this.review()
   }
   scope(agent: string): Scope {
     lookup(this.host.roles, ident(agent))
@@ -222,7 +278,24 @@ export class Engine {
     return new School(this.db, this.scope(agent))
   }
   direct(agent: string, operationId: string, request: DirectRequest) {
-    return direct(this.db, this.scope(agent), operationId, request, this.host.learning)
+    const out = direct(this.db, this.scope(agent), operationId, request, this.host.learning)
+    this.review(agent)
+    return out
+  }
+  feedback(agent: string, event: Feedback) {
+    const scope = this.scope(agent)
+    const out = this.db.transaction(() => applyFeedback(this.db, scope, event, this.host.learning))
+    resumeRepairs(this.db, scope, this.host.learning)
+    this.review(agent)
+    return out
+  }
+  withdraw(agent: string, source: string) {
+    return withdraw(this.db, this.scope(agent), source)
+  }
+  review(agent?: string) {
+    if (this.db.db.isTransaction) return []
+    const agents = agent ? [ident(agent)] : Object.keys(this.host.roles)
+    return agents.flatMap((a) => drainReviews(this.db, this.scope(a), this.host.fixtures, this.host.learning))
   }
   private role(agent: string) {
     return lookup(this.host.roles, agent)
@@ -583,7 +656,7 @@ export class Engine {
   }
   /** The host, never a sampled model action, supplies this digest. */
   decideEffect(id: string, digest: string, allow: boolean) {
-    return this.db.transaction(() => {
+    const out = this.db.transaction(() => {
       const j = this.read(id)
       const frame = j.frames.find((f) => f.status === 'approval' && f.effect?.digest === digest)
       ensure(frame?.effect && !j.stopped && j.expires > this.db.clock(), 'unknown, expired or spent approval')
@@ -603,6 +676,8 @@ export class Engine {
         { ...actor(frame), phase: 'denied', effect: detail.id, retain },
       ])
     })
+    this.review()
+    return out
   }
   private uncertain(j: Job, f: Frame, expired: boolean) {
     const id = f.effect!.id
@@ -668,7 +743,9 @@ export class Engine {
     const j = this.read(id),
       frame = j.frames.find((f) => f.status === 'uncertain' && f.effect?.id === effectId)
     ensure(frame, 'unknown ambiguous action')
-    return this.receipt(j, frame, confirmedResult, 'reconciled')
+    const out = this.receipt(j, frame, confirmedResult, 'reconciled')
+    this.review()
+    return out
   }
   cancel(id: string) {
     const j = this.read(id)
@@ -692,19 +769,29 @@ export class Engine {
     const at = this.db.clock()
     if (j.lease) {
       if (j.lease.until > at) return j
-      return this.recover(j)
+      const recovered = this.recover(j)
+      this.review()
+      return recovered
     }
     if (['done', 'abstained', 'stopped', 'uncertain'].includes(j.status)) return j
     if (at >= j.expires) {
       j.stopped = 'deadline'
-      return this.save(j, { kind: 'expired', detail: {} })
+      const stopped = this.save(j, { kind: 'expired', detail: {} })
+      this.review()
+      return stopped
     }
     const approved = j.frames.find((f) => f.status === 'approved')
-    if (approved) return this.dispatch(j, approved)
+    if (approved) {
+      const dispatched = await this.dispatch(j, approved)
+      this.review()
+      return dispatched
+    }
     const slots = Math.min(j.budget.parallel, j.budget.calls - j.spent)
     if (!slots) {
       j.stopped = 'model call budget'
-      return this.save(j, { kind: 'exhausted', detail: {} })
+      const exhausted = this.save(j, { kind: 'exhausted', detail: {} })
+      this.review()
+      return exhausted
     }
     const ready = j.frames
       .filter((f) => f.status === 'ready')
@@ -746,7 +833,7 @@ export class Engine {
         }
       }),
     )
-    return this.db.transaction(() => {
+    const committed = this.db.transaction(() => {
       j = this.read(id)
       if (j.lease?.token !== token) return j
       const now = this.db.clock()
@@ -762,7 +849,7 @@ export class Engine {
         ...actor(frame), model: model.id, action: undefined,
       }))
       const outcomes: Outcome[] = []
-      for (const [i, { frame }] of batch.entries()) {
+      for (const [i, { frame, ctx, model }] of batch.entries()) {
         const current = j.frames.find((f) => f.id === frame.id)!
         ensure(current.status === 'thinking' && current.agent === frame.agent, 'invalid reservation')
         const reply = replies[i]
@@ -783,12 +870,15 @@ export class Engine {
         steps[i].action = journalAction(result, reply.ok ? reply.action : {}, retain)
         const submission = !live.parent ? j.submission : undefined
         if (submission) delete j.submission
-        outcomes.push({ ...actor(live), phase: 'frame', result, retain, submission, goal: live.goal, input: live.input })
+        const decision = retain ? buildUseDecision(ctx, model, reply, result) : undefined
+        outcomes.push({ ...actor(live), phase: 'frame', result, retain, submission, goal: live.goal, input: live.input, decision })
       }
       outcomes.push(...this.settle(j))
       const joins = waiting.filter(p => p.status === 'ready').map(actor)
       return this.save(j, { kind: 'checkpoint', detail: steps, joins }, outcomes)
     })
+    this.review()
+    return committed
   }
   /** Advance until terminal, awaiting input, or leased to another driver. Safe across restarts. */
   async drive(id: string) {

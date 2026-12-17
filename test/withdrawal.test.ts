@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import { mkdtempDisposableSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Store, Mind, School } from '../src/index.ts'
-import { blocked, isWithdrawn, withdraw } from '../src/lineage.ts'
+import { Engine, Store, Mind, School } from '../src/index.ts'
+import { blocked, claimReview, commitReview, isWithdrawn, runReviewCheck, withdraw } from '../src/index.ts'
 
 const who = { world: 'lab', agent: 'reader' }
 const other = { world: 'lab', agent: 'other' }
@@ -107,4 +107,68 @@ test('a proposal retains its own observation roots and a failed withdrawal leave
   assert.equal(school.current('caps'), undefined)
   assert.equal(db.get(who, 'proposal', p.id), undefined)
   assert.equal(school.cases('caps').length, 5)
+})
+
+test('withdrawing a source during an active review blocks the stale worker and preserves independent scopes', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'continuum-withdraw-review-'))
+  const file = join(dir.path, 'review.sqlite')
+  let db = new Store(file, () => 1000)
+  try {
+    const m = new Mind(db, who)
+    const fact = m.observe(marker)
+    const otherMind = new Mind(db, other)
+    otherMind.observe(marker)
+    const s1 = new School(db, who)
+    s1.teach('caps', 'train', labels(['bay', 'elm', 'leaf']), 'registry')
+    s1.teach('caps', 'sealed', labels(['oak', 'reed']), 'exam')
+    const skill = s1.evaluate('caps', 'Uppercase').skill!
+    assert(fact.id && skill.id)
+
+    const s2 = new School(db, other)
+    s2.teach('caps', 'train', labels(['bay', 'elm', 'leaf']), 'independent')
+    s2.teach('caps', 'sealed', labels(['oak', 'reed']), 'independent')
+    const otherSkill = s2.evaluate('caps', 'Uppercase').skill!
+
+    const engine = new Engine(db, {
+      world: 'lab',
+      roles: { reader: { mission: 'Caps' }, other: { mission: 'Caps' } },
+      models: { default: { id: 'script', async decide(c) {
+        return { op: 'perform', contract: 'caps', version: c.skills[0].version }
+      } } },
+    })
+    const run = await engine.drive(engine.start('reader', 'Uppercase fern', 'fern').id)
+    assert.equal(run.frames[0].result, 'FERN')
+
+    const fixtures = {
+      reader: {
+        caps: {
+          source: 'oracle', version: '1',
+          check(x: unknown, id: string) { return { id: 'oracle.' + id, expected: String(x).toUpperCase() } },
+        },
+      },
+    }
+    const claim = claimReview(db, who, fixtures)!
+    assert.equal(claim.contract, 'caps')
+    const label = runReviewCheck(claim, fixtures.reader.caps, db.clock)
+
+    // Withdraw the training source while the check is in flight before saving.
+    withdraw(db, who, 'registry')
+    const stale = commitReview(db, who, claim, fixtures.reader.caps, label)
+    assert.equal(stale.status, 'stale')
+    assert.equal(db.rows('SELECT * FROM review_result').length, 0)
+    assert.equal(db.rows('SELECT * FROM feedback_event').length, 0)
+    assert.equal(engine.learning(run.id).pending.length, 0)
+    assert.equal(engine.learning(run.id).reviews[0].state, 'cancelled')
+    assert.equal(engine.learning(run.id).reviews[0].lastFailure, 'withdrawn_source')
+
+    // Reopen and confirm the withdrawal holds while the independent scope remains intact.
+    db.close()
+    db = new Store(file, () => 2000)
+    assert.equal(new Mind(db, who).resolve('Quartz').state, 'unknown')
+    assert.equal(new School(db, who).current('caps'), undefined)
+    assert.equal(new Mind(db, other).resolve('Quartz').value, 'BASIL')
+    assert.equal(new School(db, other).current('caps')?.id, otherSkill.id)
+  } finally {
+    db.close()
+  }
 })

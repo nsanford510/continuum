@@ -1,4 +1,4 @@
-import { canonical, compact, ensure, equal, ident, sha, str, uid, Store } from './store.ts'
+import { canonical, compact, ensure, equal, ident, scopeKey, sha, str, uid, Store } from './store.ts'
 import type { Scope, Value, Patch } from './store.ts'
 import { execute, fingerprint, induce, validate } from './intent.ts'
 import type { Program, Pair } from './intent.ts'
@@ -10,6 +10,13 @@ export type Case = Pair & {
   split: 'train' | 'sealed' | 'regression'
   source: string
   used: boolean
+  depends?: string[]
+}
+export type SkillGuard = {
+  keywordsAny?: string[]
+  requireAny?: string[]
+  forbiddenAny?: string[]
+  shape?: string
 }
 export type Skill = {
   id: string
@@ -21,8 +28,17 @@ export type Skill = {
   at: number
   proof: { train: number; sealed: number; regression: number; digest: string }
   description: string
+  proposal?: string
+  guard?: SkillGuard
 }
-export type Proposal = { id: string; contract: string; program: Program; source: string }
+export type Proposal = {
+  id: string
+  contract: string
+  program: Program
+  source: string
+  depends?: string[]
+  guard?: SkillGuard
+}
 export type Result = {
   status: 'promoted' | 'rejected' | 'abstained'
   reason: string
@@ -56,14 +72,17 @@ export class School {
     ident(contract)
     return this.db.byContract<Case>(this.who, 'sample', contract).sort((a, b) => a.id.localeCompare(b.id))
   }
-  teach(contract: string, split: 'train' | 'sealed', examples: Pair[], source: string) {
+  teach(contract: string, split: 'train' | 'sealed', examples: Pair[], source: string, depends?: string[]) {
     ident(contract)
     str(source, 200)
     ensure(
       ['train', 'sealed'].includes(split) && examples.length > 0 && examples.length <= 32,
       'invalid batch',
     )
+    if (depends !== undefined) ensure(Array.isArray(depends) && depends.length <= 16, 'invalid dependencies')
     this.db.transaction(() => {
+      const mind = new Mind(this.db, this.who)
+      if (depends?.length) ensure(depends.every((dep) => mind.valid(dep)), 'unavailable evidence dependency')
       const batch = new Set<string>(),
         patches: Patch[] = []
       for (const { input, expected } of examples) {
@@ -80,18 +99,41 @@ export class School {
           'previously served input is not sealed',
         )
         batch.add(id)
-        patches.push(change('sample', id, { id, contract, split, input, expected, source, used: false }))
+        patches.push(
+          change('sample', id, {
+            id,
+            contract,
+            split,
+            input,
+            expected,
+            source,
+            used: false,
+            ...(depends?.length ? { depends: [...depends] } : {}),
+          }),
+        )
       }
       this.db.append(this.who, 'labelled', { contract, source, split, count: examples.length }, patches)
     })
   }
-  propose(contract: string, program: Program, source: string) {
+  propose(contract: string, program: Program, source: string, depends?: string[], guard?: SkillGuard) {
     validate(program)
     ident(contract)
     str(source, 200)
-    const p: Proposal = { id: uid(), program, source, contract }
-    this.db.append(this.who, 'candidate', { contract, id: p.id }, [change('proposal', p.id, p)])
-    return p
+    if (depends !== undefined) ensure(Array.isArray(depends) && depends.length <= 16, 'invalid dependencies')
+    return this.db.transaction(() => {
+      const mind = new Mind(this.db, this.who)
+      if (depends?.length) ensure(depends.every((dep) => mind.valid(dep)), 'unavailable evidence dependency')
+      const p: Proposal = {
+        id: uid(),
+        program,
+        source,
+        contract,
+        ...(depends?.length ? { depends: [...depends] } : {}),
+        ...(guard ? { guard: JSON.parse(canonical(guard)) } : {}),
+      }
+      this.db.append(this.who, 'candidate', { contract, id: p.id }, [change('proposal', p.id, p)])
+      return p
+    })
   }
   private head(contract: string): Head {
     return this.db.get<Head>(this.who, 'head', ident(contract)) ?? { id: null, blocked: [] }
@@ -167,9 +209,11 @@ export class School {
         program,
         source,
         at: this.db.clock(),
-        parent: previous.id,
+        parent: incumbent?.id ?? null,
         proof,
         description,
+        ...(proposal ? { proposal: proposal.id } : {}),
+        ...(proposal?.guard ? { guard: proposal.guard } : {}),
       }
       patches.push(change('skill', skill.id, skill), change('head', contract, { ...previous, id: skill.id }))
       this.db.append(this.who, 'promoted', { ...report, id: skill.id }, patches)
@@ -226,7 +270,16 @@ export class School {
         let parent = live.parent
         while (parent) {
           const prev: Skill | undefined = this.db.get<Skill>(this.who, 'skill', parent)
-          ensure(prev, 'missing ancestor')
+          if (!prev) {
+            const raw = this.db.rows(
+              "SELECT value FROM projection WHERE owner=? AND section='skill' AND key=?",
+              scopeKey(this.who),
+              parent,
+            )[0]
+            ensure(raw, 'missing ancestor')
+            parent = (JSON.parse(raw.value) as Skill).parent
+            continue
+          }
           if (!blocked.has(prev.hash) && all.every((c) => test(prev.program, c))) {
             restored = prev.id
             break

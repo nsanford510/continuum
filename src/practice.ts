@@ -1,7 +1,7 @@
 import { canonical, ensure, ident, str } from './store.ts'
 import type { Value } from './store.ts'
 import { School } from './learn.ts'
-import type { Result, Proposal } from './learn.ts'
+import type { Grade, Result, Proposal } from './learn.ts'
 
 export type Exercise = { contract: string; description: string; source: string }
 export type Outcome = {
@@ -33,7 +33,15 @@ export class Practice {
         r && r.contract === contract && canonical(r.input) === canonical(input),
         'wrong receipt for exercise',
       )
-      school.grade(receipt, expected, source)
+      if (school.db.get<Grade>(school.who, 'grade', receipt)) {
+        const sample = school.cases(contract).find((c) => canonical(c.input) === canonical(input))
+        ensure(
+          sample && canonical(sample.expected) === canonical(expected),
+          'contradictory oracle label, version the contract',
+        )
+      } else {
+        school.grade(receipt, expected, source)
+      }
     } else {
       const cases = school.cases(contract)
       const live = school.current(contract)
@@ -47,7 +55,7 @@ export class Practice {
     }
     return this.rehearse(exercise)
   }
-  rehearse(exercise: Exercise): Outcome {
+  rehearse(exercise: Exercise, allowProposal = true): Outcome {
     const { contract, description } = exercise,
       school = this.school
     const cases = school.cases(contract),
@@ -63,9 +71,11 @@ export class Practice {
         .filter((e) => e.kind === 'practiced')
         .map((e) => (e.data as { proposal: string }).proposal),
     )
-    const candidate = school.db
-      .list<Proposal>(school.who, 'proposal')
-      .find((p) => p.contract === contract && !reviewed.has(p.id))
+    const candidate = allowProposal
+      ? school.db
+          .list<Proposal>(school.who, 'proposal')
+          .find((p) => p.contract === contract && !reviewed.has(p.id))
+      : undefined
     const report = school.evaluate(contract, description, candidate?.id)
     school.db.append(school.who, 'practiced', {
       contract,

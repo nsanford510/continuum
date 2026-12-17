@@ -38,7 +38,7 @@ type EffectPhase = 'denied' | 'revoked' | 'uncertain' | 'result'
 type Phase = 'frame' | 'direct' | 'join' | EffectPhase
 type Slot = Actor & { phase: Phase; effect?: string }
 export type Outcome = Actor & { retain: boolean } & (
-  | { phase: 'frame' | 'direct'; result: FrameResult; goal: string; input: Value; submission?: Submission }
+  | { phase: 'frame' | 'direct'; result: FrameResult; goal: string; input: Value; submission?: Submission; decision?: UseDecisionInput }
   | { phase: 'join'; children: string[] }
   | { phase: Exclude<EffectPhase, 'result'>; effect: string }
   | { phase: 'result'; effect: string; name: string; version: string; input: Value; output: Value; failed: boolean }
@@ -55,10 +55,44 @@ export type Review = {
   leaseUntil: number; nextDue: number; lastFailure: string
   attempts: number; budget: number; expires: number; ageMs: number
 }
+export type UseDecisionInput = {
+  channel: UseChannel
+  interpretation: unknown
+  offered: unknown[]
+  selected: string
+  pinned: string
+  outcome: UseOutcome
+  verdict: string
+}
+export type UseChannel = 'typed' | 'language' | 'selector' | 'controller'
+export type UseOutcome =
+  | 'executed'
+  | 'cited'
+  | 'abstained'
+  | 'clarified'
+  | 'refused'
+  | 'pin_failed'
+  | 'execution_failed'
+  | 'withheld'
+export type UseDecision = {
+  world: string
+  agent: string
+  event: string
+  run: string
+  rev: number
+  channel: UseChannel
+  interpretation: unknown
+  offered: unknown[]
+  selected: string
+  pinned: string
+  outcome: UseOutcome
+  verdict: string
+  observedAt: number
+}
 export type LearningReport = {
   schema: 'learning-report/1'; world: string; run: string; revision: number; firstRevision: number | null
   events: LearningEvent[]; pending: Review[]; expired: Review[]; missing: string[]; unexpected: string[]
-  reviews: Review[]; feedback: FeedbackResult[]
+  reviews: Review[]; feedback: FeedbackResult[]; decisions: UseDecision[]
 }
 
 function expected(t: Transition): Slot[] {
@@ -253,7 +287,7 @@ function record(db: Store, run: Run, o: Outcome, policy: string, at: number) {
     outcome: 'result' in o ? o.result.kind : o.phase,
     disposition: 'withheld', reason: 'retention_denied', refs: [],
   }
-  const digest = sha(canonical([policy, o.retain ? o : { withheld: true, outcome: event.outcome }]))
+  const digest = sha(canonical([policy, o.retain ? { ...o, decision: undefined } : { withheld: true, outcome: event.outcome }]))
   const existing = db.rows('SELECT digest FROM learning_event WHERE world=? AND agent=? AND key=?',
     run.world, o.agent, key)[0]
   if (existing) {
@@ -277,6 +311,27 @@ function record(db: Store, run: Run, o: Outcome, policy: string, at: number) {
     run.world, event.agent, key, run.id, run.rev, o.frame, o.phase, event.effect ?? '',
     event.outcome, event.disposition, event.reason, canonical(event.refs), policy, at, digest,
   ).changes === 1, 'learning event write failed')
+  if ('decision' in o && o.decision) {
+    recordUseDecision(db, {
+      world: run.world,
+      agent: o.agent,
+      event: key,
+      run: run.id,
+      rev: run.rev,
+      observedAt: at,
+      ...(o.retain
+        ? o.decision
+        : {
+            channel: o.decision.channel,
+            interpretation: { withheld: true },
+            offered: [],
+            selected: 'withheld',
+            pinned: 'none',
+            outcome: 'withheld' as const,
+            verdict: 'none',
+          }),
+    })
+  }
 }
 
 export function recordDirect(
@@ -312,6 +367,54 @@ export function commitLearning(
   })), 'learning coverage mismatch after insert')
 }
 
+export function recordUseDecision(
+  db: Store,
+  decision: Omit<UseDecision, 'observedAt'> & { observedAt?: number },
+) {
+  return db.transaction(() => {
+    const observedAt = decision.observedAt ?? db.clock()
+    ensure(
+      db.run(
+        `INSERT INTO use_decision(world,agent,event,run,rev,channel,interpretation,offered,selected,pinned,outcome,verdict,observedAt)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(world,agent,event) DO UPDATE SET
+           pinned=excluded.pinned, outcome=excluded.outcome, verdict=excluded.verdict`,
+        decision.world,
+        decision.agent,
+        decision.event,
+        decision.run,
+        decision.rev,
+        decision.channel,
+        canonical(decision.interpretation),
+        canonical(decision.offered),
+        decision.selected,
+        decision.pinned,
+        decision.outcome,
+        decision.verdict,
+        observedAt,
+      ).changes === 1,
+      'use decision write failed',
+    )
+  })
+}
+
+export function inspectUseDecisions(db: Store, scope: Scope | Run): UseDecision[] {
+  const run = 'id' in scope
+  const rows = db.rows(
+    run
+      ? `SELECT world,agent,event,run,rev,channel,interpretation,offered,selected,pinned,outcome,verdict,observedAt
+         FROM use_decision WHERE world=? AND run=? AND rev<=? ORDER BY rev,rowid`
+      : `SELECT world,agent,event,run,rev,channel,interpretation,offered,selected,pinned,outcome,verdict,observedAt
+         FROM use_decision WHERE world=? AND agent=? ORDER BY observedAt,rowid`,
+    ...(run ? [scope.world, scope.id, scope.rev] : [scope.world, scope.agent]),
+  )
+  return rows.map((row) => ({
+    ...row,
+    interpretation: JSON.parse(row.interpretation),
+    offered: JSON.parse(row.offered),
+  })) as UseDecision[]
+}
+
 export function inspectLearning(db: Store, run: Run): LearningReport {
   const { world, id } = run
   const firstRevision: number | null = db.rows(
@@ -333,8 +436,10 @@ export function inspectLearning(db: Store, run: Run): LearningReport {
     if (identity({ world, id, rev: e.rev }, e) !== e.key || !wanted.delete(e.key)) unexpected.push(e.key)
   }
   const { reviews, feedback } = reviewReport(db, { world, id, rev: run.rev })
+  const decisions = inspectUseDecisions(db, { world, id, rev: run.rev })
   return {
     schema: 'learning-report/1', world, run: id, revision: run.rev, firstRevision, events, reviews, feedback,
+    decisions,
     pending: reviews.filter(job => job.state === 'pending' || job.state === 'leased'),
     expired: reviews.filter(job => job.state === 'expired'),
     missing: [...wanted], unexpected,

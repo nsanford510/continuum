@@ -4,6 +4,52 @@ import { blocked } from './lineage.ts'
 
 export type Kind = 'fact' | 'preference' | 'failure' | 'episode' | 'procedure' | 'relation' | 'note'
 export type Vector = { space: string; values: number[] }
+export type ClaimMeta = {
+  ref?: string
+  subject: string
+  property: string
+  boundary?: string
+  asOf?: string
+  unit?: string
+}
+export type ClaimQuery = {
+  subject: string
+  property: string
+  boundary?: string
+  asOf?: string
+}
+export type SlotResolution =
+  | {
+      property: string
+      status: 'known'
+      value: Value
+      evidence: string[]
+      memoryId: string
+      boundary?: string
+      asOf?: string
+      unit?: string
+    }
+  | {
+      property: string
+      status: 'unknown'
+      boundary?: string
+      asOf?: string
+    }
+  | {
+      property: string
+      status: 'clarify'
+      askFor: 'boundary' | 'asOf'
+      alternatives: string[]
+      boundary?: string
+      asOf?: string
+    }
+  | {
+      property: string
+      status: 'disputed'
+      evidence: string[]
+      boundary?: string
+      asOf?: string
+    }
 export type Observation = {
   key: string
   text: string
@@ -16,6 +62,7 @@ export type Observation = {
   vector?: Vector
   confidence?: number
   value?: Value
+  claim?: ClaimMeta
 }
 export type Memory = Observation & {
   id: string
@@ -118,6 +165,15 @@ export class Mind {
       ensure((o.aliases || []).length <= 32 && (o.aliases || []).every((x) => str(x, 100)), 'bad aliases')
       checkGates(o.requiresAny ?? [])
       if (o.vector) checkVector(o.vector)
+      if (o.claim !== undefined) {
+        ensure(scoped(o.kind), 'claim metadata requires scoped belief')
+        str(o.claim.subject, 120)
+        str(o.claim.property, 120)
+        if (o.claim.ref !== undefined) str(o.claim.ref, 120)
+        if (o.claim.boundary !== undefined) str(o.claim.boundary, 120)
+        if (o.claim.asOf !== undefined) str(o.claim.asOf, 64)
+        if (o.claim.unit !== undefined) str(o.claim.unit, 64)
+      }
       const now = this.db.clock()
       if (o.value !== undefined)
         ensure(scoped(o.kind) && size(canonical(o.value)) <= 8192, 'invalid structured evidence')
@@ -193,6 +249,102 @@ export class Mind {
       at: m.at,
       source: m.source,
     }
+  }
+  /** Resolve a structured factual claim by subject, property and qualifiers, preserving ambiguity and gaps. */
+  resolveClaim(query: ClaimQuery, at?: number): SlotResolution {
+    str(query.subject, 120)
+    str(query.property, 120)
+    if (query.boundary !== undefined) str(query.boundary, 120)
+    if (query.asOf !== undefined) str(query.asOf, 64)
+    const time = at ?? this.db.clock()
+    const raw: Memory[] = at === undefined
+      ? this.db
+          .rows(
+            "SELECT value FROM live_projection WHERE owner=? AND section='memory' ORDER BY seq ASC, key",
+            scopeKey(this.who),
+          )
+          .map((r) => JSON.parse(r.value))
+      : this.all(at).reverse()
+    const cache = at === undefined ? undefined : new Map(raw.map((m) => [m.id, m]))
+    const subj = query.subject.trim().toLowerCase()
+    const prop = query.property.trim().toLowerCase()
+    const bnd = query.boundary?.trim().toLowerCase()
+    const matching = raw.filter(
+      (m) =>
+        m.kind === 'fact' &&
+        m.claim &&
+        (m.expires ?? Infinity) > time &&
+        m.claim.subject.trim().toLowerCase() === subj &&
+        m.claim.property.trim().toLowerCase() === prop &&
+        (bnd === undefined || m.claim.boundary?.trim().toLowerCase() === bnd) &&
+        (query.asOf === undefined || m.claim.asOf === query.asOf),
+    )
+    const disputes = matching.filter((m) => m.status === 'disputed')
+    if (disputes.length) {
+      return {
+        property: disputes[0].claim!.property,
+        status: 'disputed',
+        evidence: disputes.map((d) => d.claim?.ref ?? d.id),
+        ...(query.boundary ? { boundary: query.boundary } : {}),
+        ...(query.asOf ? { asOf: query.asOf } : {}),
+      }
+    }
+    const valid = matching.filter((m) => this.valid(m.id, time, 0, cache))
+    if (!valid.length) {
+      return {
+        property: query.property,
+        status: 'unknown',
+        ...(query.boundary ? { boundary: query.boundary } : {}),
+        ...(query.asOf ? { asOf: query.asOf } : {}),
+      }
+    }
+    const propName = valid[0].claim!.property
+    if (query.boundary === undefined) {
+      const boundaries = [...new Set(valid.map((m) => m.claim?.boundary).filter((x): x is string => !!x))]
+      if (boundaries.length >= 2) {
+        return { property: propName, status: 'clarify', askFor: 'boundary', alternatives: boundaries }
+      }
+    }
+    if (query.asOf === undefined) {
+      const asOfs = [...new Set(valid.map((m) => m.claim?.asOf).filter((x): x is string => !!x))]
+      if (asOfs.length >= 2) {
+        return {
+          property: propName,
+          status: 'clarify',
+          askFor: 'asOf',
+          alternatives: asOfs,
+          ...(query.boundary ? { boundary: query.boundary } : {}),
+        }
+      }
+    }
+    const chosen = valid[valid.length - 1]
+    // Re-pin the live version immediately before returning its value.
+    if (at === undefined) ensure(this.valid(chosen.id, this.db.clock()), 'superseded or withdrawn claim')
+    return {
+      property: chosen.claim!.property,
+      status: 'known',
+      value: chosen.value === undefined ? chosen.text : chosen.value,
+      evidence: [chosen.claim?.ref ?? chosen.id],
+      memoryId: chosen.id,
+      ...(chosen.claim?.boundary ? { boundary: chosen.claim.boundary } : {}),
+      ...(chosen.claim?.asOf ? { asOf: chosen.claim.asOf } : {}),
+      ...(chosen.claim?.unit ? { unit: chosen.claim.unit } : {}),
+    }
+  }
+  /** Schema-only view of active claim subjects, properties and boundaries with zero answer values. */
+  claimSchema() {
+    const now = this.db.clock()
+    const subjects = new Set<string>()
+    const properties = new Set<string>()
+    const boundaries = new Set<string>()
+    for (const m of this.all()) {
+      if (m.kind === 'fact' && m.claim && this.valid(m.id, now)) {
+        subjects.add(m.claim.subject)
+        properties.add(m.claim.property)
+        if (m.claim.boundary) boundaries.add(m.claim.boundary)
+      }
+    }
+    return { subjects: [...subjects], properties: [...properties], boundaries: [...boundaries] }
   }
   note(text: string, source: string, depends?: string[]) {
     return this.observe({

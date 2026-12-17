@@ -119,7 +119,7 @@ export class Store {
         INSERT INTO learning_schema SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM learning_schema);
       `)
       const version = this.rows('SELECT version FROM learning_schema')[0].version
-      ensure(version === 1 || version === 2, 'unsupported learning schema')
+      ensure(version >= 1 && version <= 3, 'unsupported learning schema')
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS learning_run(
           world TEXT NOT NULL, run TEXT NOT NULL, firstRevision INTEGER NOT NULL,
@@ -170,6 +170,23 @@ export class Store {
           world TEXT NOT NULL, agent TEXT NOT NULL, contract TEXT NOT NULL,
           description TEXT NOT NULL, source TEXT NOT NULL, policy TEXT NOT NULL, triggerKey TEXT NOT NULL,
           PRIMARY KEY(world,agent,contract));
+        CREATE TABLE IF NOT EXISTS use_decision(
+          world TEXT NOT NULL, agent TEXT NOT NULL, event TEXT NOT NULL,
+          run TEXT NOT NULL, rev INTEGER NOT NULL,
+          channel TEXT NOT NULL, interpretation TEXT NOT NULL,
+          offered TEXT NOT NULL, selected TEXT NOT NULL, pinned TEXT NOT NULL,
+          outcome TEXT NOT NULL, verdict TEXT NOT NULL, observedAt INTEGER NOT NULL,
+          PRIMARY KEY(world,agent,event));
+        CREATE INDEX IF NOT EXISTS use_decision_by_run ON use_decision(world,run,rev);
+        CREATE TABLE IF NOT EXISTS applicability_case(
+          world TEXT NOT NULL, agent TEXT NOT NULL, id TEXT NOT NULL,
+          contract TEXT NOT NULL, query TEXT NOT NULL, input TEXT NOT NULL,
+          expect TEXT NOT NULL, askFor TEXT NOT NULL DEFAULT '',
+          alternatives TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL,
+          split TEXT NOT NULL DEFAULT 'train', used INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(world,agent,id));
+        CREATE INDEX IF NOT EXISTS applicability_by_contract ON applicability_case(world,agent,contract);
+        UPDATE learning_schema SET version=3;
       `)
       initDirect(this)
       initLineage(this)
