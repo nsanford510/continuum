@@ -64,12 +64,15 @@ export type FamilyReport = {
     oracleMinusReviewed: { usefulCoverage: number }
   }
   integrityValid: boolean
+  scenarioChecks: { capability: boolean; efficiency: boolean }
   capabilityGainClaimed: boolean
   efficiencyGainClaimed: boolean
   worlds: WorldArmResult[]
 }
 
 export type MultiWorldBenchmarkReport = {
+  design: 'scripted-scenarios'
+  scenarioChecksPassed: boolean
   schema: 'continuum-benchmark/1'
   primary: FamilyReport
   replication: FamilyReport
@@ -839,14 +842,14 @@ export async function runWorldFamilyBenchmark(family: WorldFamily, seeds = [101,
   const oracle = byArm.oracle_routing
   const integrityValid = worlds.every((w) => w.integrity.valid)
 
-  const capabilityGainClaimed =
+  const capability =
     integrityValid &&
     rev.usefulCoverage.rate > cold.usefulCoverage.rate &&
     rev.usefulCoverage.rate > tr.usefulCoverage.rate &&
     rev.unsupportedAnswers.rate <= cold.unsupportedAnswers.rate &&
     rev.unsupportedAnswers.rate <= tr.unsupportedAnswers.rate
 
-  const efficiencyGainClaimed =
+  const efficiency =
     integrityValid &&
     rev.usefulCoverage.rate >= tr.usefulCoverage.rate &&
     rev.resources.calls < tr.resources.calls
@@ -878,13 +881,14 @@ export async function runWorldFamilyBenchmark(family: WorldFamily, seeds = [101,
       },
     },
     integrityValid,
-    capabilityGainClaimed,
-    efficiencyGainClaimed,
+    scenarioChecks: { capability, efficiency },
+    capabilityGainClaimed: false,
+    efficiencyGainClaimed: false,
     worlds,
   }
 }
 
-/** Run the pre-registered five-world study and replicate on an independent fresh world family. */
+/** Different arms have different decision rules. This checks mechanics, not a causal gain. */
 export async function runCumulativeTransferStudy(): Promise<MultiWorldBenchmarkReport> {
   const primary = await runWorldFamilyBenchmark('stations', [101, 202, 303, 404, 505])
   const replication = await runWorldFamilyBenchmark('harbors', [606, 707, 808, 909, 1010])
@@ -892,6 +896,8 @@ export async function runCumulativeTransferStudy(): Promise<MultiWorldBenchmarkR
     schema: 'continuum-benchmark/1',
     primary,
     replication,
-    capabilityClaimValidated: primary.capabilityGainClaimed && replication.capabilityGainClaimed,
+    design: 'scripted-scenarios',
+    scenarioChecksPassed: [primary, replication].every(r => r.scenarioChecks.capability && r.scenarioChecks.efficiency),
+    capabilityClaimValidated: false,
   }
 }

@@ -110,6 +110,7 @@ export function applyFeedback(db: Store, scope: Scope, raw: Feedback, policy?: L
   }
   if (label.kind === 'selection') {
     ensure(typeof label.appropriate === 'boolean' && job?.state !== 'completed', 'invalid or settled selection')
+    ensure(db.get(scope, 'memory', label.version) || db.get(scope, 'skill', label.version), 'unavailable selection')
     result.verdict = label.appropriate ? 'confirmed' : 'conflict'
     result.version = label.version
   } else {
@@ -156,7 +157,7 @@ export function applyFeedback(db: Store, scope: Scope, raw: Feedback, policy?: L
   }
   if (result.event && (result.verdict === 'confirmed' || result.verdict === 'conflict')) {
     db.run(
-      'UPDATE use_decision SET verdict=? WHERE world=? AND agent=? AND event=?',
+      "UPDATE use_decision SET verdict=? WHERE world=? AND agent=? AND event=? AND verdict<>'conflict'",
       result.verdict, world, agent, result.event,
     )
   }
