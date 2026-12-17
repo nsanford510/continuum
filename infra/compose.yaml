@@ -1,0 +1,20 @@
+services:
+  continuum-interface:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    ports:
+      - "127.0.0.1:4173:4173"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "4173"
+      # Optional: set CONTINUUM_DEMO_LOOP=1 to cycle synthetic delayed-verdict runs.
+      CONTINUUM_DEMO_LOOP: "0"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

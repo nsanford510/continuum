@@ -430,6 +430,7 @@ export class Engine {
       return projectTimeline(inspectLearning(this.db, j), agent, j.status)
     })
   }
+  /** Privileged read-only inspection. Never included in a model context or a capsule. */
   learning(id: string) {
     return inspectLearning(this.db, this.read(id))
   }

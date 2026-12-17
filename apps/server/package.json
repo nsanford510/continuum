@@ -1,0 +1,15 @@
+{
+  "name": "continuum-interface-server",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev:live": "node src/main.ts --demo-loop",
+    "simulate": "node src/simulate.ts",
+    "test": "node --test test/*.test.ts"
+  }
+}
